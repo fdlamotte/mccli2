@@ -1,4 +1,3 @@
-"""BLE backend (meshcore_py)."""
 import asyncio
 
 from bleak import BleakScanner

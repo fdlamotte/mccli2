@@ -3,7 +3,7 @@ import sys
 
 import argparse
 
-from . import commands, kernel, frontend_json, frontend_interactive, backend_ble
+from . import backend_companion, commands, kernel, frontend_json, frontend_interactive
 from .kernel import CmdError, MeshSession
 
 async def main(argv):

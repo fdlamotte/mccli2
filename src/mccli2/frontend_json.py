@@ -5,23 +5,23 @@ from meshcore.events import Event, EventType
 from . import kernel
 from .kernel import CmdError
 
+def _default(o):
+    if isinstance(o, Event):
+        return event2dict(o)
+    return o.hex() if isinstance(o, (bytes, bytearray)) else str(o)
+
 def dumps(data):
-    return json.dumps(
-        data,
-        default=lambda o: o.hex() if isinstance(o, (bytes, bytearray)) else str(o),
-    )
+    return json.dumps(data, default=_default)
 
 def event2dict(data):
-    return {
-            "ev_type": data.type.value,
-            "payload" : data.payload,
-            "attributes" : data.attributes
-        }
+    return {"ev_type": data.type.value, "payload" : data.payload, "attributes" : data.attributes}
 
-async def start(sess, json_string):
+async def process(sess, json_string):
     try:
         commands = json.loads(json_string)
     except json.JSONDecodeError as e:
         raise CmdError(f"Invalid JSON: {e}") from e
-    res = [e async for e in kernel.run(sess, commands)]
-    return dumps ([event2dict(e) for e in res])
+    return dumps(await kernel.run(sess, commands))
+
+async def start(sess, devices=[]):
+    return dumps(await kernel.run(sess, [{'cmd': 'connect', 'addr': d} for d in devices]))

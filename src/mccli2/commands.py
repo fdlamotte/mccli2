@@ -26,22 +26,14 @@ async def msg(mc, contact, text):
 @command
 async def node_discover(mc, timeout=5.0):
     tag = random.randint(1, 0xFFFFFFFF)
-    q = asyncio.Queue()
     # subscribe BEFORE sending; responses carry the tag as hex of its 4 LE bytes
-    sub = mc.subscribe(EventType.DISCOVER_RESPONSE, q.put_nowait,
+    sub = mc.subscribe(EventType.DISCOVER_RESPONSE, print,     # printed as they arrive
                        {"tag": tag.to_bytes(4, "little").hex()})
     try:
         res = await mc.commands.send_node_discover_req(0xFF, tag=tag)
-        yield res                                    # fast reply
-        if res.is_error():
-            return
-        loop = asyncio.get_running_loop()
-        end = loop.time() + timeout
-        while (left := end - loop.time()) > 0:       # completion events
-            try:
-                yield await asyncio.wait_for(q.get(), left)
-            except asyncio.TimeoutError:
-                break
+        if not res.is_error():
+            await asyncio.sleep(timeout)
+        return res
     finally:
         sub.unsubscribe()
 
@@ -59,3 +51,7 @@ async def to(session, name):
         raise CmdError(f"No connection {name!r}")
     session.current = name
     return Event(EventType.OK, {"current": name})
+
+@command(session=True)
+async def connections(session):
+    return Event(EventType.OK, {"connections": session.connections})

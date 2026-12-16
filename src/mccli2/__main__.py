@@ -3,33 +3,30 @@ import sys
 
 import argparse
 
-from . import commands, frontend_json, frontend_interactive, backend_ble
+from . import commands, kernel, frontend_json, frontend_interactive, backend_ble
 from .kernel import CmdError, MeshSession
 
 async def main(argv):
     parser = argparse.ArgumentParser(add_help=False)
-    parser.add_argument("-d", "--device", dest="device", default=None)
+    parser.add_argument("-d", "--device", dest="devices", action="append", default=[])
     parser.add_argument("-c", "--command", dest="json_string", default=None)
+    parser.add_argument("-j", "--json", dest="json_stdin", action="store_true")
 
     args, argv = parser.parse_known_args(argv)
 
     try:
-        if args.device:
-            try:
-                if args.json_string:
-                    json_string = args.json_string
-                else:
-                    json_string = sys.stdin.read()
-                sess = MeshSession()
-                sess.add_connection(await backend_ble.connect(args.device), "main")
-                print(await frontend_json.start(sess, json_string))
-            finally:
-                await sess.shutdown()
+        sess = MeshSession()
+        json_string = args.json_string if args.json_string else sys.stdin.read() if args.json_stdin else None
+    
+        if json_string is None:
+            await frontend_interactive.start(sess, devices=args.devices)
         else:
-            await frontend_interactive.start(MeshSession())
-            return
-    except CmdError as e:
-        print(frontend_json.dumps({"error": str(e)}))
-        sys.exit(1)
+            if args.devices:
+                print(await frontend_json.start(sess, args.devices))
+            print(await frontend_json.process(sess, json_string))
+    except Exception as e:
+        print(f"Error {e}")
+    finally:
+        await sess.shutdown()
 
 asyncio.run(main(sys.argv[1:]))

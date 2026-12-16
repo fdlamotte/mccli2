@@ -1,4 +1,3 @@
-import inspect
 import asyncio
 import contextlib
 
@@ -26,9 +25,7 @@ class MeshSession:
         self.tasks.add(t)                            # keep a reference
         t.add_done_callback(self.tasks.discard)
 
-    def add_connection(self, con, name=None):
-        if name is None:
-            name = con.name
+    def add_connection(self, con, name):
         self.connections[name] = (con, asyncio.Lock())
         self.current = self.current or name
 
@@ -45,12 +42,12 @@ class MeshSession:
         for mc, _ in self.connections.values():
             await mc.disconnect()
 
-
 async def run(sess, cmds):
     if isinstance(cmds, list):
+        results = []
         for c in cmds:
-            async for r in run(sess, c):
-                yield r
+            results.append(await run(sess, c))
+        return results
 
     elif isinstance(cmds, dict):
         params = dict(cmds)
@@ -69,10 +66,6 @@ async def run(sess, cmds):
         except TypeError as e:
             raise CmdError(f"Bad parameters for {name}: {e}") from e
         async with lock:                                    # one command at a time per radio
-            if inspect.isasyncgen(res):
-                async for r in res:
-                    yield r
-            else:
-                yield await res
+            return await res
     else:
         raise CmdError("Kernel only processes dicts or lists")

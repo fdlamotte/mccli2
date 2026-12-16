@@ -5,16 +5,16 @@ from meshcore.events import Event, EventType
 from . import kernel
 from .kernel import CmdError
 
-def _default(o):
-    if isinstance(o, Event):
-        return event2dict(o)
-    return o.hex() if isinstance(o, (bytes, bytearray)) else str(o)
-
 def dumps(data):
-    return json.dumps(data, default=_default)
+    def _default(o):
+        def event2dict(data):
+            return {"ev_type": data.type.value, "payload" : data.payload, "attributes" : data.attributes}
 
-def event2dict(data):
-    return {"ev_type": data.type.value, "payload" : data.payload, "attributes" : data.attributes}
+        if isinstance(o, Event):
+            return event2dict(o)
+        return o.hex() if isinstance(o, (bytes, bytearray)) else str(o)
+
+    return json.dumps(data, default=_default)
 
 async def process(sess, json_string):
     try:

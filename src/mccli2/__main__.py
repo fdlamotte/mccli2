@@ -29,4 +29,8 @@ async def main(argv):
     finally:
         await sess.shutdown()
 
-asyncio.run(main(sys.argv[1:]))
+def cli():
+    asyncio.run(main(sys.argv[1:]))
+
+if __name__ == "__main__":
+    cli()

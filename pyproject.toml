@@ -27,4 +27,4 @@ Homepage = "https://github.com/fdlamotte/mccli2"
 Issues = "https://github.com/fdlamotte/mccli2/issues"
 
 [project.scripts]
-mccli2 = "mccli2.__main__:main"
+mccli2 = "mccli2.__main__:cli"

@@ -54,7 +54,7 @@ async def to(session, name):
 
 @command(session=True)
 async def connections(session):
-    return Event(EventType.OK, {"connections": session.connections})
+    return Event(EventType.OK, {"connections": list(session.connections), "current": session.current})
 
 @command(session=True)
 async def scan(session):

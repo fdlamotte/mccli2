@@ -13,12 +13,15 @@ def dumps(data):
 
 def event2dict(data):
     return {
-            "ev_type": data.type,
+            "ev_type": data.type.value,
             "payload" : data.payload,
             "attributes" : data.attributes
         }
 
-async def run(mc, json_string):
-    commands = json.loads(json_string)
-    res = await kernel.run(mc, commands)
+async def start(sess, json_string):
+    try:
+        commands = json.loads(json_string)
+    except json.JSONDecodeError as e:
+        raise CmdError(f"Invalid JSON: {e}") from e
+    res = [e async for e in kernel.run(sess, commands)]
     return dumps ([event2dict(e) for e in res])

@@ -2,15 +2,21 @@ import asyncio
 import contextlib
 
 COMMANDS = {}
+CONTEXTS = []
+
+def add_contexts(c):
+    CONTEXTS.append(c)
 
 class CmdError(Exception):
     """A command failed; frontends decide how to report it."""
 
-def command(fn = None, *, name=None, on=None):
+def command(fn = None, *, name=None, on=None, everywhere=False):
     """ Decorator to register a comand """
     def register(fn):
-        key = (on, name or fn.__name__)
-        COMMANDS [key] = fn
+        COMMANDS [(on, name or fn.__name__)] = fn
+        if everywhere:
+            for c in CONTEXTS:
+                COMMANDS[(c, name or fn.__name__)] = fn
         fn.on = on
         return fn
     return register(fn) if fn else register
@@ -63,7 +69,7 @@ async def run(sess, cmds):
         if (on, name) not in COMMANDS:
             raise CmdError(f"Unknown command {name}")
         cmd = COMMANDS[key]
-        if conn:
+        if cmd.on:
             target, lock = sess.get(conn)                   # CmdError if none
         else:
             target, lock = sess, contextlib.nullcontext()   # no radio, no lock

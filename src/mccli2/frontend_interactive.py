@@ -30,7 +30,7 @@ def process(sess, line):
 
     async def execute(sess, tag, cmd):
         try:
-            print(f"{tag}{await kernel.run(sess, cmd)}")
+            print(f"[{tag}] {await kernel.run(sess, cmd)}")
         except Exception as e:
             print(f"[{tag}] error: {e}")
 

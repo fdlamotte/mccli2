@@ -5,7 +5,9 @@ from meshcore.events import Event, EventType
 from meshcore import MeshCore
 
 from .kernel import command, CmdError
-from . import backend_companion
+from . import backend_companion, kernel
+
+kernel.add_context(MeshCore)
 
 @command(on=MeshCore)
 async def infos(mc):
@@ -46,11 +48,14 @@ async def connect(session, addr, name=None):
     session.add_connection(mc, name)
     return Event(EventType.CONNECTED, {"name": name})
 
-@command
+@command(everywhere=True)
 async def to(session, name):
-    if name not in session.connections:
+    if name == "/":
+        session.current = None
+    elif name not in session.connections:
         raise CmdError(f"No connection {name!r}")
-    session.current = name
+    else:
+        session.current = name
     return Event(EventType.OK, {"current": name})
 
 @command

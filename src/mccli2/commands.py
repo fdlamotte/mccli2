@@ -2,20 +2,21 @@ import asyncio
 import random
 
 from meshcore.events import Event, EventType
+from meshcore import MeshCore
 
 from .kernel import command, CmdError
 from . import backend_companion
 
-@command
+@command(on=MeshCore)
 async def infos(mc):
     return await mc.commands.send_device_query()
 
-@command
+@command(on=MeshCore)
 async def contacts(mc):
     await mc.ensure_contacts()
     return Event(EventType.CONTACTS, mc.contacts)
 
-@command
+@command(on=MeshCore)
 async def msg(mc, contact, text):
     await mc.ensure_contacts()
     c = mc.get_contact_by_name(contact)
@@ -23,7 +24,7 @@ async def msg(mc, contact, text):
         raise CmdError(f"Unknown contact {contact}")
     return await mc.commands.send_msg(c, text)
 
-@command
+@command(on=MeshCore)
 async def node_discover(mc, timeout=5.0):
     tag = random.randint(1, 0xFFFFFFFF)
     # subscribe BEFORE sending; responses carry the tag as hex of its 4 LE bytes
@@ -37,7 +38,7 @@ async def node_discover(mc, timeout=5.0):
     finally:
         sub.unsubscribe()
 
-@command(session=True)
+@command
 async def connect(session, addr, name=None):
     if name is None:
         name=str(addr)
@@ -45,17 +46,17 @@ async def connect(session, addr, name=None):
     session.add_connection(mc, name)
     return Event(EventType.CONNECTED, {"name": name})
 
-@command(session=True)
+@command
 async def to(session, name):
     if name not in session.connections:
         raise CmdError(f"No connection {name!r}")
     session.current = name
     return Event(EventType.OK, {"current": name})
 
-@command(session=True)
+@command
 async def connections(session):
     return Event(EventType.OK, {"connections": list(session.connections), "current": session.current})
 
-@command(session=True)
+@command
 async def scan(session):
     return Event(EventType.OK, {"res": await backend_companion.scan()})

@@ -6,11 +6,12 @@ COMMANDS = {}
 class CmdError(Exception):
     """A command failed; frontends decide how to report it."""
 
-def command(fn = None, *, name = None, session=False):
+def command(fn = None, *, name=None, on=None):
     """ Decorator to register a comand """
     def register(fn):
-        COMMANDS [name or fn.__name__] = fn
-        fn.session = session
+        key = (on, name or fn.__name__)
+        COMMANDS [key] = fn
+        fn.on = on
         return fn
     return register(fn) if fn else register
 
@@ -54,13 +55,18 @@ async def run(sess, cmds):
         name = params.pop("cmd", None)
         conn = params.pop("conn", None)
         args = params.pop("args", [])
-        if name not in COMMANDS:
+        if conn == "." or conn is None and not (None, name) in COMMANDS:
+        # if no conn is specified, priority to session else current connection
+            conn = sess.current
+        on = type(sess.get(conn)[0]) if conn else None 
+        key = (on, name)
+        if (on, name) not in COMMANDS:
             raise CmdError(f"Unknown command {name}")
-        cmd = COMMANDS[name]
-        if cmd.session:
-            target, lock = sess, contextlib.nullcontext()   # no radio, no lock
-        else:
+        cmd = COMMANDS[key]
+        if conn:
             target, lock = sess.get(conn)                   # CmdError if none
+        else:
+            target, lock = sess, contextlib.nullcontext()   # no radio, no lock
         try:
             res = cmd(target, *args, **params)              # runs nothing yet
         except TypeError as e:

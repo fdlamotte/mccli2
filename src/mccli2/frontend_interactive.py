@@ -11,11 +11,21 @@ def process(sess, line):
     def parse(words):
         """'msg bob hello' -> {'cmd': 'msg', 'contact': 'bob', 'text': 'hello'}"""
         name, *args = words
-        params = list(inspect.signature(kernel.COMMANDS[name]).parameters.values())[1:]
+        if name[0] == "/" : # root
+            name = name[1:]
+            on = None
+        elif sess.current is None:
+            on = None
+        else:
+            on = type(sess.get()[0])
+        key = (on, name)
+        params = list(inspect.signature(kernel.COMMANDS[key]).parameters.values())[1:]
         cmd = {"cmd": name}
         for p, a in zip(params, args):
             # a numeric default (timeout=5.0) means the argument is a number
             cmd[p.name] = type(p.default)(a) if isinstance(p.default, (int, float)) else a
+        if on:
+            cmd["conn"] = sess.current
         return cmd
 
     async def execute(sess, tag, cmd):
@@ -28,10 +38,7 @@ def process(sess, line):
         cmd = parse(shlex.split(line))
     except (KeyError, ValueError):
         return print(f"bad command: {line}")
-    tag = ""
-    if not kernel.COMMANDS[cmd["cmd"]].session:
-        cmd["conn"] = sess.current                  # pin now, `to` may change it later
-        tag = f"[{sess.current}] " if sess.current else ""
+    tag = f"{cmd.get('conn','-')}"
     sess.spawn(execute(sess, tag, cmd))
 
 async def start(sess, devices=[]):

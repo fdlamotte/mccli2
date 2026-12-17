@@ -5,9 +5,37 @@ from meshcore.events import Event, EventType
 from meshcore import MeshCore
 
 from .kernel import command, CmdError
+from .backend_mesh import MeshLink
 from . import backend_companion, kernel
 
 kernel.add_context(MeshCore)
+kernel.add_context(MeshLink)
+
+@command(session=True)
+async def connect(session, addr, name=None):
+    if name is None:
+        name=str(addr)
+    mc = await backend_companion.connect(addr)
+    session.add_connection(mc, name)
+    return Event(EventType.CONNECTED, {"name": name})
+
+@command(session=True, everywhere=True)
+async def to(session, name):
+    if name == "/":
+        session.current = None
+    elif name not in session.connections:
+        raise CmdError(f"No connection {name!r}")
+    else:
+        session.current = name
+    return Event(EventType.OK, {"current": name})
+
+@command(session=True)
+async def connections(session):
+    return Event(EventType.OK, {"connections": list(session.connections), "current": session.current})
+
+@command(session=True)
+async def scan(session):
+    return Event(EventType.OK, {"res": await backend_companion.scan()})
 
 @command(on=MeshCore)
 async def infos(mc):
@@ -40,28 +68,28 @@ async def node_discover(mc, timeout=5.0):
     finally:
         sub.unsubscribe()
 
-@command
-async def connect(session, addr, name=None):
-    if name is None:
-        name=str(addr)
-    mc = await backend_companion.connect(addr)
-    session.add_connection(mc, name)
-    return Event(EventType.CONNECTED, {"name": name})
+@command(on=MeshCore, session=True)
+async def mesh_connect(mc, node, session, name=None):
+    name = name or node
+    if name in session.connections:
+        raise CmdError(f"{name} is already connected")
+    contact = mc.get_contact_by_name(node)
+    if contact is None:
+        raise CmdError(f"unknown contact: {node}")
+    link = MeshLink(mc, contact, name)
+    session.add_connection(link, name)
+    return {"connected": name, "gateway": link.gateway}
 
-@command(everywhere=True)
-async def to(session, name):
-    if name == "/":
-        session.current = None
-    elif name not in session.connections:
-        raise CmdError(f"No connection {name!r}")
-    else:
-        session.current = name
-    return Event(EventType.OK, {"current": name})
+@command(on=MeshLink)
+async def req_status(link):
+    return await link.status()
 
-@command
-async def connections(session):
-    return Event(EventType.OK, {"connections": list(session.connections), "current": session.current})
+@command(on=MeshLink)
+async def req_telemetry(link):
+    return await link.telemetry()
 
-@command
-async def scan(session):
-    return Event(EventType.OK, {"res": await backend_companion.scan()})
+@command(on=MeshLink)
+async def login(link, *args):
+    password = ""
+    await link.login(password)
+    return {"logged_in": link.contact["adv_name"]}

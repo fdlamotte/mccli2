@@ -4,13 +4,13 @@ import contextlib
 COMMANDS = {}
 CONTEXTS = []
 
-def add_contexts(c):
+def add_context(c):
     CONTEXTS.append(c)
 
 class CmdError(Exception):
     """A command failed; frontends decide how to report it."""
 
-def command(fn = None, *, name=None, on=None, everywhere=False):
+def command(fn = None, *, name=None, on=None, everywhere=False, session=False):
     """ Decorator to register a comand """
     def register(fn):
         COMMANDS [(on, name or fn.__name__)] = fn
@@ -18,6 +18,7 @@ def command(fn = None, *, name=None, on=None, everywhere=False):
             for c in CONTEXTS:
                 COMMANDS[(c, name or fn.__name__)] = fn
         fn.on = on
+        fn.session = session
         return fn
     return register(fn) if fn else register
 
@@ -69,12 +70,15 @@ async def run(sess, cmds):
         if (on, name) not in COMMANDS:
             raise CmdError(f"Unknown command {name}")
         cmd = COMMANDS[key]
+        if cmd.session:
+            params["session"] = sess
         if cmd.on:
             target, lock = sess.get(conn)                   # CmdError if none
+            args = [target] + args 
         else:
-            target, lock = sess, contextlib.nullcontext()   # no radio, no lock
+            lock = contextlib.nullcontext()   # no radio, no lock
         try:
-            res = cmd(target, *args, **params)              # runs nothing yet
+            res = cmd(*args, **params)              # runs nothing yet
         except TypeError as e:
             raise CmdError(f"Bad parameters for {name}: {e}") from e
         async with lock:                                    # one command at a time per radio

@@ -1,5 +1,6 @@
 import inspect
 import shlex
+import traceback
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.patch_stdout import patch_stdout
@@ -33,6 +34,7 @@ def process(sess, line):
             print(f"[{tag}] {await kernel.run(sess, cmd)}")
         except Exception as e:
             print(f"[{tag}] error: {e}")
+            traceback.print_exc()
 
     try:
         cmd = parse(shlex.split(line))

@@ -69,8 +69,8 @@ async def node_discover(mc, timeout=5.0):
     finally:
         sub.unsubscribe()
 
-@command(on=MeshCore, session=True, name="connect")
-async def mesh_connect(mc, session, node, name=None):
+@command(on=MeshCore, session=True, name="connect", shorts={"p":"password"})
+async def mesh_connect(mc, session, node, name=None, password=None):
     await mc.ensure_contacts()
     name = name or node
     if name in session.connections:
@@ -82,7 +82,15 @@ async def mesh_connect(mc, session, node, name=None):
     link = MeshLink(mc, contact, gateway)
     session.add_connection(link, name, lock=session.connections[gateway][1])
     session.current = name
-    return {"connected": name, "gateway": link.gateway}
+    login_res = {"no_login": "already has path"}
+    if not link.has_path() or not password is None:
+        if password is None:
+            password = ""
+        try:
+            login_res = await login(link, password)
+        except CmdError as e:
+            login_res = {"no_login": f"error: {e}"}
+    return {"connected": name, "gateway": link.gateway, "login": login_res}
 
 @command(on=MeshLink)
 async def req_status(link):
@@ -92,8 +100,7 @@ async def req_status(link):
 async def req_telemetry(link):
     return await link.telemetry()
 
-@command(on=MeshLink)
-async def login(link, *args):
-    password = ""
+@command(on=MeshLink, shorts={"p":"password"})
+async def login(link, password=""):
     await link.login(password)
     return {"logged_in": link.contact["adv_name"]}

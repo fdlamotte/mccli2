@@ -10,7 +10,7 @@ def add_context(c):
 class CmdError(Exception):
     """A command failed; frontends decide how to report it."""
 
-def command(fn = None, *, name=None, on=None, everywhere=False, session=False):
+def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}):
     """ Decorator to register a comand """
     def register(fn):
         COMMANDS [(on, name or fn.__name__)] = fn
@@ -19,6 +19,7 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False):
                 COMMANDS[(c, name or fn.__name__)] = fn
         fn.on = on
         fn.session = session
+        fn.shorts = shorts
         return fn
     return register(fn) if fn else register
 

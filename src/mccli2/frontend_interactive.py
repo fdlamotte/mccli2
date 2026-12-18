@@ -8,19 +8,49 @@ from . import kernel
 from .kernel import CmdError
 
 def process(sess, line):
+    def cast_value(p, val):
+        if p and isinstance(p.default, bool):
+            return val if isinstance(val, bool) else val.lower() in ("true", "1", "yes", "on")
+        return type(p.default)(val) if p and isinstance(p.default, (int, float)) else val
+
+    def make_opts(cmd, args):
+        opts = {}
+        signature = dict(inspect.signature(cmd).parameters)
+        pos_args = []
+
+        def default_when_empty(p):
+            return True if (p and isinstance(p.default, bool)) else ""
+
+        for a in args:
+            if a.startswith("--"):
+                if "=" in a:
+                    n, val = a[2:].split("=", 1)
+                else:
+                    n = a[2:]
+                    val = default_when_empty(signature.get(n))
+                opts[n] = cast_value(signature.get(n), val)
+            elif a.startswith("-") and len(a) > 1:
+                n = cmd.shorts.get(a[1], a[1])
+                val = a[2:] if len(a) > 2 else default_when_empty(signature.get(n))
+                opts[n] = cast_value(signature.get(n), val)
+            else:
+                pos_args.append(a)
+
+        return pos_args, opts
+
     def make_params(cmd, args):
         params = {}
-        signature = list(inspect.signature(cmd).parameters.values())
+        signature = dict(inspect.signature(cmd).parameters)
         if cmd.on: # skip target
             params["conn"] = sess.current
-            signature = signature[1:]
+            signature.pop(next(iter(signature)))
         if cmd.session: # skip session
-            signature = signature[1:]
-        for p, a in zip(signature, args):
-        # a numeric default (timeout=5.0) means the argument is a number
-            params[p.name] = type(p.default)(a) if isinstance(p.default, (int, float)) else a
-        return params
+            signature.pop(next(iter(signature)))
 
+        for p, a in zip(signature.values(), args):
+            params[p.name] = cast_value(p, a)
+        return params
+    
     def parse(words):
         """'msg bob hello' -> {'cmd': 'msg', 'contact': 'bob', 'text': 'hello'}"""
         name, *args = words
@@ -32,10 +62,11 @@ def process(sess, line):
         else:
             on = type(sess.get()[0])
 
-        cmd = make_params(kernel.COMMANDS[(on,name)],args)
-        cmd['cmd'] = name
+        cmd = kernel.COMMANDS[(on,name)]
+        args, opts = make_opts(cmd, args)
+        params = make_params(cmd, args) | opts
 
-        return cmd
+        return {"cmd": name} | params
 
     async def execute(sess, tag, cmd):
         try:

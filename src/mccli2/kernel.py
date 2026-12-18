@@ -32,6 +32,8 @@ class MeshSession:
         self.connections = {}
         self.current = None
         self.tasks = set()
+        self.sync_on_connect = True
+        self.display = lambda event: print(event)
 
     def spawn(self, coro):
         t = asyncio.create_task(coro)
@@ -52,7 +54,10 @@ class MeshSession:
     def fallback_cmd(self, line):
         on = type(self.get()[0])
         return FALLBACKS.get(on, None)
-    
+
+    def emit(self, event):
+        self.display(event)
+
     async def shutdown(self):
         for t in self.tasks:
             t.cancel()

@@ -16,6 +16,8 @@ async def connect(session, addr, name=None):
     if name is None:
         name=str(addr)
     mc = await backend_companion.connect(addr)
+
+    mc.synced = await backend_companion.listen(mc, lambda e: session.emit({**e, "source": name}), fetch_stored=session.sync_on_connect)
     session.add_connection(mc, name)
     session.current = name
     return Event(EventType.CONNECTED, {"name": name})

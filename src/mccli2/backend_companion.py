@@ -3,6 +3,7 @@ import asyncio
 from bleak import BleakScanner
 from bleak.exc import BleakError
 from meshcore import MeshCore
+from meshcore.events import Event, EventType
 
 from .kernel import CmdError
 
@@ -27,3 +28,29 @@ async def scan(timeout=5.0):
         raise CmdError(f"scan failed: {e}")
     return {adv.local_name: d.address for d, adv in found.values()
             if adv.local_name and adv.local_name.startswith("MeshCore")}
+
+async def sync(mc):
+    count = 0
+    for _ in range(10000):  # a node that never says "no more" must not keep us here
+        res = await mc.commands.get_msg()
+        if res is None or res.type in (EventType.NO_MORE_MSGS, EventType.ERROR):
+            break
+        count += 1
+    return count
+
+async def listen(mc, emit, fetch_stored=False):
+
+    async def on_msg(ev):
+        if ev.payload.get("txt_type") == 1:  # reply to a CLI command: the MeshLink waiting for it takes it
+            return
+        payload = dict(ev.payload)
+        contact = mc.get_contact_by_key_prefix(payload.get("pubkey_prefix"))
+        if contact:
+            payload["name"] = contact["adv_name"]
+        emit({"type": ev.type.value, "payload": payload})
+
+    for t in (EventType.CONTACT_MSG_RECV, EventType.CHANNEL_MSG_RECV):
+        mc.subscribe(t, on_msg)
+    stored = await sync(mc) if fetch_stored else None  # before the automatic fetching, so they do not compete
+    await mc.start_auto_message_fetching()
+    return stored

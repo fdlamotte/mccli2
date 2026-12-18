@@ -3,6 +3,7 @@ import contextlib
 
 COMMANDS = {}
 CONTEXTS = []
+FALLBACKS = {}
 
 def add_context(c):
     CONTEXTS.append(c)
@@ -10,16 +11,19 @@ def add_context(c):
 class CmdError(Exception):
     """A command failed; frontends decide how to report it."""
 
-def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}):
+def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}, fallback=False):
     """ Decorator to register a comand """
     def register(fn):
-        COMMANDS [(on, name or fn.__name__)] = fn
+        fn.name = name or fn.__name__
+        COMMANDS [(on, fn.name)] = fn
         if everywhere:
             for c in CONTEXTS:
-                COMMANDS[(c, name or fn.__name__)] = fn
+                COMMANDS[(c, fn.name)] = fn
         fn.on = on
         fn.session = session
         fn.shorts = shorts
+        if fallback:
+            FALLBACKS[on] = fn
         return fn
     return register(fn) if fn else register
 
@@ -45,6 +49,10 @@ class MeshSession:
             raise CmdError(f"No connection {name!r}" if name else "No connection")
         return self.connections[name]
 
+    def fallback_cmd(self, line):
+        on = type(self.get()[0])
+        return FALLBACKS.get(on, None)
+    
     async def shutdown(self):
         for t in self.tasks:
             t.cancel()
@@ -70,7 +78,8 @@ async def run(sess, cmds):
         key = (on, name)
         if (on, name) not in COMMANDS:
             raise CmdError(f"Unknown command {name}")
-        cmd = COMMANDS[key]
+        else:
+            cmd = COMMANDS[key]
         if cmd.session: # session is added at runtime
             args = [sess] + args
         if cmd.on:

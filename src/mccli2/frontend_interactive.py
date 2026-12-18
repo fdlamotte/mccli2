@@ -77,7 +77,11 @@ def process(sess, line):
     try:
         cmd = parse(shlex.split(line))
     except (KeyError, ValueError):
-        return print(f"bad command: {line}")
+        fallback_cmd = sess.fallback_cmd(line)
+        if fallback_cmd is None:
+            print(f"bad command: {line}")
+            return
+        cmd = {"cmd":fallback_cmd.name,"args":[line],"conn":sess.current}
     tag = f"{cmd.get('conn','-')}"
     sess.spawn(execute(sess, tag, cmd))
 

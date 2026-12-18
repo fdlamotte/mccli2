@@ -104,3 +104,7 @@ async def req_telemetry(link):
 async def login(link, password=""):
     await link.login(password)
     return {"logged_in": link.contact["adv_name"]}
+
+@command(on=MeshLink, fallback=True)
+async def cmd(link, text):
+    return await link.cmd(text)

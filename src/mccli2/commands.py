@@ -37,12 +37,14 @@ async def connections(session):
     return Event(EventType.OK, {"connections": list(session.connections), "current": session.current})
 
 @command(session=True)
-async def scan(session):
-    return Event(EventType.OK, {"res": await backend_companion.scan()})
+async def scan(session, timeout=5.0):
+    return Event(EventType.OK, {"res": await backend_companion.scan(timeout)})
 
 @command(on=MeshCore)
 async def infos(mc):
-    return await mc.commands.send_device_query()
+    res = await mc.commands.send_device_query()
+    res.payload = res.payload | mc.self_info
+    return res
 
 @command(on=MeshCore)
 async def contacts(mc):

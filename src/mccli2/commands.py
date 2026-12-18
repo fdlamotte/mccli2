@@ -71,6 +71,11 @@ async def node_discover(mc, timeout=5.0):
     finally:
         sub.unsubscribe()
 
+@command(on=MeshCore, fallback=True)
+async def cli(mc, text):
+    res = await mc.commands.run_cli_command(text)
+    return res
+
 @command(on=MeshCore, session=True, name="connect", shorts={"p":"password"})
 async def mesh_connect(mc, session, node, name=None, password=None):
     await mc.ensure_contacts()

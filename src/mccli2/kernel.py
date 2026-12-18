@@ -33,8 +33,8 @@ class MeshSession:
         self.tasks.add(t)                            # keep a reference
         t.add_done_callback(self.tasks.discard)
 
-    def add_connection(self, con, name):
-        self.connections[name] = (con, asyncio.Lock())
+    def add_connection(self, con, name, lock=None):
+        self.connections[name] = (con, lock or asyncio.Lock())
         self.current = self.current or name
 
     def get(self, name=None):

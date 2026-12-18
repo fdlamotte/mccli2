@@ -78,8 +78,9 @@ async def mesh_connect(mc, session, node, name=None):
     contact = mc.get_contact_by_name(node)
     if contact is None:
         raise CmdError(f"unknown contact: {node}")
-    link = MeshLink(mc, contact, name)
-    session.add_connection(link, name)
+    gateway = next(n for n, (c, _) in session.connections.items() if c is mc)
+    link = MeshLink(mc, contact, gateway)
+    session.add_connection(link, name, lock=session.connections[gateway][1])
     session.current = name
     return {"connected": name, "gateway": link.gateway}
 

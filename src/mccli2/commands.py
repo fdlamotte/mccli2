@@ -101,6 +101,23 @@ async def mesh_connect(mc, session, node, name=None, password=None):
             login_res = {"no_login": f"error: {e}"}
     return {"connected": name, "gateway": link.gateway, "login": login_res}
 
+@command(applyToContacts=True)
+async def reset_path(mc, contact):
+    return await mc.commands.reset_path(contact)
+
+@command(applyToContacts=True)
+async def path(mc, contact):
+    path = contact["out_path"]
+    path_len = contact["out_path_len"]
+    return {"adv_name" : contact["adv_name"],
+            "out_path_hash_mode" : contact["out_path_hash_mode"],
+            "out_path_len" : path_len,
+            "out_path" : path}
+
+@command(applyToContacts=True)
+async def contact_info(mc, contact):
+    return contact
+
 @command(on=MeshLink)
 async def req_status(link):
     return await link.status()

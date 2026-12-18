@@ -1,5 +1,9 @@
 import asyncio
 import contextlib
+import functools
+import inspect
+
+from meshcore import MeshCore
 
 COMMANDS = {}
 CONTEXTS = []
@@ -11,17 +15,39 @@ def add_context(c):
 class CmdError(Exception):
     """A command failed; frontends decide how to report it."""
 
-def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}, fallback=False):
+def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}, fallback=False, applyToContacts=False):
     """ Decorator to register a comand """
     def register(fn):
         fn.name = name or fn.__name__
+        fn.on = on
+        fn.session = session
+        fn.shorts = shorts
+        fn.applyToContacts = applyToContacts
+
+        if applyToContacts:
+            from .backend_mesh import MeshLink
+            sig = inspect.signature(fn)
+            extra = list(sig.parameters.values())[2:]
+
+            @functools.wraps(fn)
+            async def on_link(link, *args, **kwargs):
+                return await fn(link.mc, link.contact, *args, **kwargs)
+            on_link.__signature__ = sig.replace(parameters=[inspect.Parameter("link", inspect.Parameter.POSITIONAL_OR_KEYWORD)] + extra)
+            command(on_link, name=fn.name, on=MeshLink, session=session, shorts=shorts, fallback=fallback)
+
+            @functools.wraps(fn)
+            async def on_mc(mc, node, *args, **kwargs):
+                await mc.ensure_contacts()
+                contact = mc.get_contact_by_name(node)
+                return await fn(mc, contact, *args, **kwargs)
+            on_mc.__signature__ = sig.replace(parameters=[inspect.Parameter("mc", inspect.Parameter.POSITIONAL_OR_KEYWORD), inspect.Parameter("node", inspect.Parameter.POSITIONAL_OR_KEYWORD)] + extra)
+            command(on_mc, name=fn.name, on=MeshCore, session=session, shorts=shorts, fallback=fallback)
+            return fn
+
         COMMANDS [(on, fn.name)] = fn
         if everywhere:
             for c in CONTEXTS:
                 COMMANDS[(c, fn.name)] = fn
-        fn.on = on
-        fn.session = session
-        fn.shorts = shorts
         if fallback:
             FALLBACKS[on] = fn
         return fn

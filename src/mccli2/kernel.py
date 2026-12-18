@@ -70,18 +70,18 @@ async def run(sess, cmds):
         if (on, name) not in COMMANDS:
             raise CmdError(f"Unknown command {name}")
         cmd = COMMANDS[key]
-        if cmd.session:
-            params["session"] = sess
+        if cmd.session: # session is added at runtime
+            args = [sess] + args
         if cmd.on:
-            target, lock = sess.get(conn)                   # CmdError if none
+            target, lock = sess.get(conn)
             args = [target] + args 
         else:
-            lock = contextlib.nullcontext()   # no radio, no lock
+            lock = contextlib.nullcontext()
         try:
-            res = cmd(*args, **params)              # runs nothing yet
+            res = cmd(*args, **params)
         except TypeError as e:
             raise CmdError(f"Bad parameters for {name}: {e}") from e
-        async with lock:                                    # one command at a time per radio
+        async with lock:
             return await res
     else:
         raise CmdError("Kernel only processes dicts or lists")

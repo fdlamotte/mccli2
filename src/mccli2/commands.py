@@ -68,8 +68,9 @@ async def node_discover(mc, timeout=5.0):
     finally:
         sub.unsubscribe()
 
-@command(on=MeshCore, session=True)
-async def mesh_connect(mc, node, session, name=None):
+@command(on=MeshCore, session=True, name="connect")
+async def mesh_connect(mc, session, node, name=None):
+    await mc.ensure_contacts()
     name = name or node
     if name in session.connections:
         raise CmdError(f"{name} is already connected")

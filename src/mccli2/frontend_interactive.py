@@ -1,6 +1,5 @@
 import inspect
 import shlex
-import traceback
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.patch_stdout import patch_stdout
@@ -9,6 +8,19 @@ from . import kernel
 from .kernel import CmdError
 
 def process(sess, line):
+    def make_params(cmd, args):
+        params = {}
+        signature = list(inspect.signature(cmd).parameters.values())
+        if cmd.on: # skip target
+            params["conn"] = sess.current
+            signature = signature[1:]
+        if cmd.session: # skip session
+            signature = signature[1:]
+        for p, a in zip(signature, args):
+        # a numeric default (timeout=5.0) means the argument is a number
+            params[p.name] = type(p.default)(a) if isinstance(p.default, (int, float)) else a
+        return params
+
     def parse(words):
         """'msg bob hello' -> {'cmd': 'msg', 'contact': 'bob', 'text': 'hello'}"""
         name, *args = words
@@ -19,14 +31,10 @@ def process(sess, line):
             on = None
         else:
             on = type(sess.get()[0])
-        key = (on, name)
-        params = list(inspect.signature(kernel.COMMANDS[key]).parameters.values())[1:]
-        cmd = {"cmd": name}
-        for p, a in zip(params, args):
-            # a numeric default (timeout=5.0) means the argument is a number
-            cmd[p.name] = type(p.default)(a) if isinstance(p.default, (int, float)) else a
-        if on:
-            cmd["conn"] = sess.current
+
+        cmd = make_params(kernel.COMMANDS[(on,name)],args)
+        cmd['cmd'] = name
+
         return cmd
 
     async def execute(sess, tag, cmd):
@@ -34,7 +42,6 @@ def process(sess, line):
             print(f"[{tag}] {await kernel.run(sess, cmd)}")
         except Exception as e:
             print(f"[{tag}] error: {e}")
-            traceback.print_exc()
 
     try:
         cmd = parse(shlex.split(line))

@@ -39,6 +39,8 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
             async def on_mc(mc, node, *args, **kwargs):
                 await mc.ensure_contacts()
                 contact = mc.get_contact_by_name(node)
+                if contact is None:
+                    raise CmdError(f"Unknown contact {node}")
                 return await fn(mc, contact, *args, **kwargs)
             on_mc.__signature__ = sig.replace(parameters=[inspect.Parameter("mc", inspect.Parameter.POSITIONAL_OR_KEYWORD), inspect.Parameter("node", inspect.Parameter.POSITIONAL_OR_KEYWORD)] + extra)
             command(on_mc, name=fn.name, on=MeshCore, session=session, shorts=shorts, fallback=fallback)
@@ -77,9 +79,9 @@ class MeshSession:
             raise CmdError(f"No connection {name!r}" if name else "No connection")
         return self.connections[name]
 
-    def fallback_cmd(self, line):
-        on = type(self.get()[0])
-        return FALLBACKS.get(on, None)
+    def fallback_cmd(self):
+        con = self.connections.get(self.current)
+        return FALLBACKS.get(type(con[0])) if con else None
 
     def emit(self, event):
         self.display(event)

@@ -77,7 +77,7 @@ def process(sess, line):
     try:
         cmd = parse(shlex.split(line))
     except (KeyError, ValueError):
-        fallback_cmd = sess.fallback_cmd(line)
+        fallback_cmd = sess.fallback_cmd()
         if fallback_cmd is None:
             print(f"bad command: {line}")
             return

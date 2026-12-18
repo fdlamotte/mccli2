@@ -52,14 +52,6 @@ async def contacts(mc):
     return Event(EventType.CONTACTS, mc.contacts)
 
 @command(on=MeshCore)
-async def msg(mc, contact, text):
-    await mc.ensure_contacts()
-    c = mc.get_contact_by_name(contact)
-    if c is None:
-        raise CmdError(f"Unknown contact {contact}")
-    return await mc.commands.send_msg(c, text)
-
-@command(on=MeshCore)
 async def node_discover(mc, timeout=5.0):
     tag = random.randint(1, 0xFFFFFFFF)
     # subscribe BEFORE sending; responses carry the tag as hex of its 4 LE bytes
@@ -102,6 +94,10 @@ async def mesh_connect(mc, session, node, name=None, password=None):
     return {"connected": name, "gateway": link.gateway, "login": login_res}
 
 @command(applyToContacts=True)
+async def msg(mc, contact, text):
+    return await mc.commands.send_msg(contact, text)
+
+@command(applyToContacts=True)
 async def reset_path(mc, contact):
     return await mc.commands.reset_path(contact)
 
@@ -118,6 +114,11 @@ async def path(mc, contact):
 async def contact_info(mc, contact):
     return contact
 
+@command(on=MeshLink, shorts={"p":"password"})
+async def login(link, password=""):
+    await link.login(password)
+    return {"logged_in": link.contact["adv_name"]}
+
 @command(on=MeshLink)
 async def req_status(link):
     return await link.status()
@@ -125,11 +126,6 @@ async def req_status(link):
 @command(on=MeshLink)
 async def req_telemetry(link):
     return await link.telemetry()
-
-@command(on=MeshLink, shorts={"p":"password"})
-async def login(link, password=""):
-    await link.login(password)
-    return {"logged_in": link.contact["adv_name"]}
 
 @command(on=MeshLink, fallback=True)
 async def cmd(link, text):

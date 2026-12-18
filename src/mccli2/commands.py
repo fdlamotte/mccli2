@@ -17,6 +17,7 @@ async def connect(session, addr, name=None):
         name=str(addr)
     mc = await backend_companion.connect(addr)
     session.add_connection(mc, name)
+    session.current = name
     return Event(EventType.CONNECTED, {"name": name})
 
 @command(session=True, everywhere=True)
@@ -79,6 +80,7 @@ async def mesh_connect(mc, session, node, name=None):
         raise CmdError(f"unknown contact: {node}")
     link = MeshLink(mc, contact, name)
     session.add_connection(link, name)
+    session.current = name
     return {"connected": name, "gateway": link.gateway}
 
 @command(on=MeshLink)

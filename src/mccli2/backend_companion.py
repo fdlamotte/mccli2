@@ -5,7 +5,9 @@ from bleak.exc import BleakError
 from meshcore import MeshCore
 from meshcore.events import Event, EventType
 
-from .kernel import CmdError, ERR_CONNECT, event_to_dict
+from .helpers.errors import CmdError
+from .helpers.errors import *
+from .helpers.json_tools import event_to_dict
 
 _ble_lock = asyncio.Lock()
 

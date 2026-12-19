@@ -1,109 +1,12 @@
 import inspect
 import shlex
-import sys
 
 from prompt_toolkit import PromptSession
-from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.patch_stdout import patch_stdout
 
 from . import kernel
-from .kernel import Candidate, CmdError
-
-def lookup(sess, word):
-    root = word.startswith("/")
-    name = word[1:] if root else word
-    return name, kernel.COMMANDS.get((sess.context(root), name))
-
-def split_line(text):
-    words, cur, start, quote, i = [], None, 0, None, 0
-    while i < len(text):
-        c = text[i]
-        if quote:
-            if c == quote:
-                quote = None
-            elif c == "\\" and quote == '"' and text[i+1:i+2] in ('"', "\\"):
-                i += 1
-                cur += text[i]
-            else:
-                cur += c
-        elif c.isspace():
-            if cur is not None:
-                words.append(cur)
-                cur = None
-        else:
-            if cur is None:
-                cur, start = "", i
-            if c in "'\"":
-                quote = c
-            elif c == "\\" and i + 1 < len(text):
-                i += 1
-                cur += text[i]
-            else:
-                cur += c
-        i += 1
-    return (words + [""], len(text)) if cur is None else (words + [cur], start)
-
-class MeshCompleter(Completer):
-
-    def __init__(self, sess):
-        self.sess = sess
-
-    def get_completions(self, document, complete_event):
-        text = document.text_before_cursor
-        try:
-            found = list(self.candidates(text))
-        except Exception as e:  # completion is a convenience: a failing provider must not take the prompt down...
-            print(f"completion failed: {e!r}", file=sys.stderr)   # ...but must not fail silently either
-            return
-        for c, at, insert in found:
-            yield Completion(insert, start_position=at - len(text), display=c.text, display_meta=c.meta)
-
-    def candidates(self, text):
-        sess = self.sess
-        words, start = split_line(text)
-        partial = words[-1]
-
-        if len(words) == 1:                                   # the command
-            slash = "/" if partial.startswith("/") else ""
-            for c in kernel.complete_command(sess, partial[len(slash):], root=bool(slash)):
-                yield c, start, slash + c.text
-            return
-
-        if not words[0]:
-            return
-        name, cmd = lookup(sess, words[0])
-        if cmd is None:                                       # left to the node's CLI
-            return
-        positional = [w for w in words[1:-1] if not (w.startswith("-") and len(w) > 1)]
-
-        shorts = kernel.short_options(cmd)
-        flags = {p.name for p in kernel.user_params(cmd) if isinstance(p.default, bool)}
-        given = {w[2:].partition("=")[0] if w.startswith("--") else shorts.get(w[1], w[1])
-                 for w in words[1:-1] if w.startswith("-") and len(w) > 1}
-
-        if partial.startswith("--") and "=" in partial:       # value of an option
-            opt, _, value = partial[2:].partition("=")
-            at = start + text[start:].index("=") + 1
-            for c in kernel.complete_param(sess, cmd, opt, value, positional):
-                yield c, at, shlex.quote(c.text)
-        elif partial.startswith("--"):                        # name of a long option
-            for c in kernel.complete_option(cmd, partial[2:], exclude=given):
-                yield c, start, f"--{c.text}" + ("" if c.text in flags else "=")
-        elif partial == "-":                                  # a lone dash: short and long options
-            for c in kernel.complete_short_option(cmd, exclude=given):
-                yield Candidate(f"-{c.text}", c.meta), start, f"-{c.text}"
-            for c in kernel.complete_option(cmd, exclude=given):
-                yield Candidate(f"--{c.text}", c.meta), start, f"--{c.text}" + ("" if c.text in flags else "=")
-        elif partial.startswith("-"):                         # value of a short option, glued to it: -pSecret
-            name = shorts.get(partial[1], partial[1])
-            if name not in flags:
-                for c in kernel.complete_param(sess, cmd, name, partial[2:], positional):
-                    yield c, start + 2, shlex.quote(c.text)
-        else:                                                 # a positional argument
-            params = kernel.user_params(cmd)
-            if len(positional) < len(params):
-                for c in kernel.complete_param(sess, cmd, params[len(positional)].name, partial, positional):
-                    yield c, start, shlex.quote(c.text)
+from .helpers.introspect import lookup, user_params
+from .helpers.mesh_completer import MeshCompleter
 
 def format_help(res):
     """Text of the result of the help command."""
@@ -161,7 +64,7 @@ def process(sess, line):
         if cmd.on:
             params["conn"] = sess.current
 
-        for p, a in zip(kernel.user_params(cmd), args):
+        for p, a in zip(user_params(cmd), args):
             params[p.name] = cast_value(p, a)
         return params
     

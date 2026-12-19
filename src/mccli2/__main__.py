@@ -3,8 +3,9 @@ import sys
 
 import argparse
 
-from . import backend_companion, commands, kernel, frontend_json, frontend_interactive
-from .kernel import CmdError, MeshSession
+from . import commands, frontend_json, frontend_interactive
+from .helpers import helpdoc
+from .kernel import MeshSession
 
 async def main(argv):
     parser = argparse.ArgumentParser(add_help=False)
@@ -16,7 +17,7 @@ async def main(argv):
     args, argv = parser.parse_known_args(argv)
 
     if args.makedoc:
-        print(kernel.makedoc(), end="")
+        print(helpdoc.makedoc(), end="")
         return 0
 
     code = 0

@@ -3,7 +3,7 @@ import re
 import sys
 
 from . import kernel
-from .kernel import ERR_USAGE
+from .helpers.errors import ERR_USAGE, error_code
 
 def display_event(event):  # stderr, so that stdout is only the results
     print(json.dumps(event), file=sys.stderr, flush=True)
@@ -28,11 +28,11 @@ async def process(sess, json_string):
         else:
             res = await kernel.run(sess, commands)
         sess.emit_result(res)
-        if code := kernel.error_code(res):
+        if code := error_code(res):
             return code
 
 async def begin(sess, devices=[]):
     sess.display, sess.display_result = display_event, display_result
     res = await kernel.run(sess, [{'cmd': 'connect', 'addr': d} for d in devices])
     sess.emit_result(res)
-    return kernel.error_code(res)
+    return error_code(res)

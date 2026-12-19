@@ -2,7 +2,7 @@ import asyncio
 
 from meshcore import EventType
 
-from .kernel import CmdError, ERR_DEVICE, ERR_NO_REPLY
+from .helpers.errors import CmdError, ERR_DEVICE, ERR_NO_REPLY
 
 MIN_REPLY_WAIT = 5  # seconds; the node's suggested timeout is used when it is longer
 

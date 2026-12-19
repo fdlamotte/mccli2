@@ -1,0 +1,27 @@
+"""Commands of a repeater, room or sensor (MeshLink)."""
+from ..backend_mesh import MeshLink
+from .base import command
+
+@command(on=MeshLink, shorts={"p":"password"})
+async def login(link, password=""):
+    """Log into the node.
+
+    password: -p
+    """
+    await link.login(password)
+    return {"logged_in": link.contact["adv_name"]}
+
+@command(on=MeshLink)
+async def req_status(link):
+    """Request node status."""
+    return await link.status()
+
+@command(on=MeshLink)
+async def req_telemetry(link):
+    """Request node telemetry."""
+    return {"lpp": await link.telemetry()}
+
+@command(on=MeshLink, fallback=True)
+async def cmd(link, text):
+    """Run a line in the node's CLI (used for unknown commands)."""
+    return {"text": await link.cmd(text)}

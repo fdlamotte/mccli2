@@ -7,7 +7,7 @@ from prompt_toolkit.completion import Completer, Completion
 from prompt_toolkit.patch_stdout import patch_stdout
 
 from . import kernel
-from .kernel import CmdError
+from .kernel import Candidate, CmdError
 
 def lookup(sess, word):
     root = word.startswith("/")
@@ -89,9 +89,11 @@ class MeshCompleter(Completer):
         elif partial.startswith("--"):                        # name of a long option
             for c in kernel.complete_option(cmd, partial[2:], exclude=given):
                 yield c, start, f"--{c.text}" + ("" if c.text in flags else "=")
-        elif partial == "-":                                  # a short option
+        elif partial == "-":                                  # a lone dash: short and long options
             for c in kernel.complete_short_option(cmd, exclude=given):
-                yield c, start, f"-{c.text}"
+                yield Candidate(f"-{c.text}", c.meta), start, f"-{c.text}"
+            for c in kernel.complete_option(cmd, exclude=given):
+                yield Candidate(f"--{c.text}", c.meta), start, f"--{c.text}" + ("" if c.text in flags else "=")
         elif partial.startswith("-"):                         # value of a short option, glued to it: -pSecret
             name = shorts.get(partial[1], partial[1])
             if name not in flags:
@@ -102,6 +104,26 @@ class MeshCompleter(Completer):
             if len(positional) < len(params):
                 for c in kernel.complete_param(sess, cmd, params[len(positional)].name, partial, positional):
                     yield c, start, shlex.quote(c.text)
+
+def format_help(res):
+    """Text of the result of the help command."""
+    def name(c):
+        return ("/" if c["root"] else "") + c["name"]
+
+    if res["help"] is None:
+        commands = res["commands"]
+        width = max((len(name(c)) for c in commands), default=0)
+        lines = [f"{name(c):<{width}}  {c['summary']}".rstrip() for c in commands]
+        return "\n".join(lines + ["", "help <command> for the usage of a command"])
+    lines = [("/" if res["root"] else "") + res["usage"]]
+    if res["doc"]:
+        lines += ["", res["doc"]]
+    if res["shorts"]:
+        lines += ["", "short options: " + ", ".join(f"-{s} = --{n}" for s, n in res["shorts"].items())]
+    return "\n".join(lines)
+
+def display_result(res):
+    print(format_help(res) if "help" in res and "error" not in res else res)
 
 def process(sess, line):
     def cast_value(p, val):
@@ -175,6 +197,7 @@ async def begin(sess, devices=[]):
     sess.sync_on_connect = True
     sess.preload_contacts = True
     sess.auto_update_contacts = True
+    sess.display_result = display_result
     p_sess = PromptSession(completer=MeshCompleter(sess))
     with patch_stdout():
         for d in devices:

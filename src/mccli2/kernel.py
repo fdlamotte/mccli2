@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import functools
 import inspect
+import re
 import sys
 from dataclasses import dataclass, field
 
@@ -10,11 +11,11 @@ from meshcore.events import Event, EventType
 from meshcore.packets import AdvType
 
 COMMANDS = {}
-CONTEXTS = []
+CONTEXTS = {}   # type of connection -> title in the documentation
 FALLBACKS = {}
 
-def add_context(c):
-    CONTEXTS.append(c)
+def add_context(c, title=None):
+    CONTEXTS[c] = title or c.__name__
 
 # Error codes: reported as "error_code" in results, and used as process exit code by the json frontend
 ERR_GENERIC = 1        # the command failed
@@ -98,6 +99,52 @@ def usage(cmd):
         parts.append(f"<{p.name}>" if p.default is inspect.Parameter.empty else f"[{p.name}={p.default}]")
     return " ".join(parts)
 
+def summary(cmd):
+    """First line of a command's docstring ("" if it has none)."""
+    doc = inspect.getdoc(cmd)
+    return doc.splitlines()[0] if doc else ""
+
+def help_commands(sess):
+    """The commands usable now, as [{name, usage, summary, root}].
+    `root` marks those that are not the current connection's own: the interactive frontend needs a leading "/" for them."""
+    on = sess.context()
+    here = {n: c for (o, n), c in COMMANDS.items() if o == on}
+    found = [(False, n, c) for n, c in here.items()]
+    if on is not None:   # the root commands too, except those that are also registered for this connection (everywhere=True)
+        found += [(True, n, c) for (o, n), c in COMMANDS.items() if o is None and here.get(n) is not c]
+    return [{"name": n, "usage": usage(c), "summary": summary(c), "root": root} for root, n, c in sorted(found, key=lambda f: f[:2])]
+
+def help_command(sess, name):
+    """Usage and documentation of one command, looked up like the interactive frontend does:
+    among the current connection's commands, then the root ones; "/name" forces a root command."""
+    forced = name.startswith("/")
+    bare = name[1:] if forced else name
+    key = (sess.context(forced), bare)
+    if key not in COMMANDS and not forced:
+        key = (None, bare)
+    if key not in COMMANDS:
+        raise CmdError(f"Unknown command {name}", ERR_USAGE)
+    cmd = COMMANDS[key]
+    return {"help": bare, "usage": usage(cmd), "doc": inspect.getdoc(cmd) or "", "shorts": short_options(cmd),
+            "root": key[0] is None and sess.context() is not None}
+
+def makedoc():
+    """Markdown documentation of all the commands, from their docstrings."""
+    root = {n: c for (o, n), c in COMMANDS.items() if o is None}
+    out = ["# mccli2 commands"]
+    for on, title, when in [(None, "Root commands", "Usable at any time (typed with a leading `/` in the interactive frontend when a connection is current).")] + \
+                           [(c, f"{t} commands", f"Usable when the current connection is a {c.__name__}.") for c, t in CONTEXTS.items()]:
+        cmds = sorted(((n, c) for (o, n), c in COMMANDS.items() if o == on and (on is None or root.get(n) is not c)), key=lambda nc: nc[0])
+        out += ["", f"## {title}", "", when]
+        for _, cmd in cmds:
+            out += ["", f"### `{usage(cmd)}`"]
+            doc = re.sub(r"^(\w+): ", r"- `\1`: ", inspect.getdoc(cmd) or "", flags=re.M)
+            if doc:
+                out += ["", doc]
+            if shorts := short_options(cmd):
+                out += ["", "Short options: " + ", ".join(f"`-{s}` = `--{n}`" for s, n in shorts.items())]
+    return "\n".join(out) + "\n"
+
 def _candidates(items, text):
     res, seen = [], set()
     for it in items:
@@ -147,6 +194,9 @@ def contact_names(ctx, types=None):
 
 def connectable_names(ctx):
     return contact_names(ctx, CONNECTABLE)
+
+def command_names(ctx):
+    return [(("/" if c["root"] else "") + c["name"], c["summary"]) for c in help_commands(ctx.sess)]
 
 def connection_names(ctx):
     return [(n, type(c).__name__) for n, (c, _) in ctx.sess.connections.items()] + [("/", "no connection")]

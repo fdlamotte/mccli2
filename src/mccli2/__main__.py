@@ -11,8 +11,13 @@ async def main(argv):
     parser.add_argument("-d", "--device", dest="devices", action="append", default=[])
     parser.add_argument("-c", "--command", dest="json_string", default=None)
     parser.add_argument("-j", "--json", dest="json_stdin", action="store_true")
+    parser.add_argument("--makedoc", action="store_true")   # markdown documentation of the commands, then exit
 
     args, argv = parser.parse_known_args(argv)
+
+    if args.makedoc:
+        print(kernel.makedoc(), end="")
+        return 0
 
     code = 0
     try:

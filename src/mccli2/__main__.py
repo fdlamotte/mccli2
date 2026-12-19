@@ -14,6 +14,7 @@ async def main(argv):
 
     args, argv = parser.parse_known_args(argv)
 
+    code = 0
     try:
         sess = MeshSession()
         json_string = args.json_string if args.json_string else sys.stdin.read() if args.json_stdin else None
@@ -21,15 +22,18 @@ async def main(argv):
         if json_string is None:
             await frontend_interactive.begin(sess, args.devices)
         else:
-            print(await frontend_json.begin(sess, args.devices))
-            print(await frontend_json.process(sess, json_string))
+            code = await frontend_json.begin(sess, args.devices)
+            if not code:  # no commands on a session that is not the one asked for
+                code = await frontend_json.process(sess, json_string)
     except Exception as e:
         print(f"Error {e}")
+        code = 1
     finally:
         await sess.shutdown()
+    return code
 
 def cli():
-    asyncio.run(main(sys.argv[1:]))
+    sys.exit(asyncio.run(main(sys.argv[1:])))
 
 if __name__ == "__main__":
     cli()

@@ -5,7 +5,7 @@ from bleak.exc import BleakError
 from meshcore import MeshCore
 from meshcore.events import Event, EventType
 
-from .kernel import CmdError
+from .kernel import CmdError, ERR_CONNECT, event_to_dict
 
 _ble_lock = asyncio.Lock()
 
@@ -14,9 +14,9 @@ async def connect(device=None):
         async with _ble_lock:
             mc = await MeshCore.create_ble(device)  # scans if address is None
         if mc is None:
-            raise CmdError("BLE connection failed")
+            raise CmdError("BLE connection failed", ERR_CONNECT)
     except Exception as e:
-        raise CmdError(f"Error occured why trying to connect to {device}: {e}")
+        raise CmdError(f"Error occured why trying to connect to {device}: {e}", ERR_CONNECT) from e
     return mc
 
 async def scan(timeout=5.0):
@@ -47,7 +47,7 @@ async def listen(mc, emit, fetch_stored=False):
         contact = mc.get_contact_by_key_prefix(payload.get("pubkey_prefix"))
         if contact:
             payload["name"] = contact["adv_name"]
-        emit({"type": ev.type.value, "payload": payload})
+        emit(event_to_dict(Event(ev.type, payload, ev.attributes)))
 
     for t in (EventType.CONTACT_MSG_RECV, EventType.CHANNEL_MSG_RECV):
         mc.subscribe(t, on_msg)

@@ -2,8 +2,10 @@ import asyncio
 import contextlib
 import functools
 import inspect
+import sys
 
 from meshcore import MeshCore
+from meshcore.events import Event, EventType
 
 COMMANDS = {}
 CONTEXTS = []
@@ -12,8 +14,63 @@ FALLBACKS = {}
 def add_context(c):
     CONTEXTS.append(c)
 
+# Error codes: reported as "error_code" in results, and used as process exit code by the json frontend
+ERR_GENERIC = 1        # the command failed
+ERR_USAGE = 2          # malformed request: invalid json, unknown command, bad parameters
+ERR_NO_CONNECTION = 3  # no (such) connection
+ERR_CONNECT = 4        # could not connect
+ERR_NO_REPLY = 5       # the node did not answer (timeout, refused, not in ACL...)
+ERR_DEVICE = 6         # the companion answered with an error
+
 class CmdError(Exception):
-    """A command failed; frontends decide how to report it."""
+    """A command failed; the kernel turns it into an error result."""
+    def __init__(self, message="", code=ERR_GENERIC):
+        super().__init__(message)
+        self.code = code
+
+def jsonable(o):
+    if isinstance(o, dict):
+        return {(k.hex() if isinstance(k, (bytes, bytearray)) else k): jsonable(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [jsonable(v) for v in o]
+    if isinstance(o, (bytes, bytearray)):
+        return o.hex()
+    if isinstance(o, Event):
+        return event_to_dict(o)
+    return o if o is None or isinstance(o, (str, int, float, bool)) else str(o)
+
+def event_to_dict(ev):
+    res = {"mc_event_name": ev.type.name, "mc_event_id": ev.type.value}
+    payload = ev.payload
+    if isinstance(payload, dict):
+        payload = dict(payload)
+        if ev.is_error() and "error_code" in payload:
+            payload["device_error_code"] = payload.pop("error_code")
+        res.update(payload)
+    elif payload is not None:                       # can't be flattened
+        res["payload"] = payload
+    if ev.attributes:
+        res["mc_event_attributes"] = ev.attributes
+    if ev.is_error():
+        reason = res.get("reason") or res.get("error") or res.get("code_string")
+        res["error"] = str(reason) if reason else "device error"
+        res["error_code"] = ERR_DEVICE
+    return jsonable(res)
+
+def to_dict(res):
+    if isinstance(res, Event):
+        return event_to_dict(res)
+    if isinstance(res, dict):
+        return jsonable(res)
+    return {} if res is None else {"result": jsonable(res)}
+
+def error_dict(e):
+    return {"error": str(e) or type(e).__name__, "error_code": getattr(e, "code", ERR_GENERIC)}
+
+def error_code(res):
+    if isinstance(res, list):
+        return next((c for c in map(error_code, res) if c), 0)
+    return res.get("error_code", 0) if isinstance(res, dict) and "error" in res else 0
 
 def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}, fallback=False, applyToContacts=False):
     """ Decorator to register a comand """
@@ -61,7 +118,8 @@ class MeshSession:
         self.current = None
         self.tasks = set()
         self.sync_on_connect = False
-        self.display = lambda event: print(event)
+        self.display = lambda event: print(event)               # events coming from the nodes
+        self.display_result = lambda res: self.display(res)     # results of commands
 
     def spawn(self, coro):
         t = asyncio.create_task(coro)
@@ -76,7 +134,7 @@ class MeshSession:
         """(mc, lock) of connection `name`, default the current one."""
         name = name or self.current
         if name not in self.connections:
-            raise CmdError(f"No connection {name!r}" if name else "No connection")
+            raise CmdError(f"No connection {name!r}" if name else "No connection", ERR_NO_CONNECTION)
         return self.connections[name]
 
     def fallback_cmd(self):
@@ -86,45 +144,59 @@ class MeshSession:
     def emit(self, event):
         self.display(event)
 
+    def emit_result(self, res):
+        self.display_result(res)
+
     async def shutdown(self):
         for t in self.tasks:
             t.cancel()
         for mc, _ in self.connections.values():
-            await mc.disconnect()
+            try:
+                await mc.disconnect()
+            except Exception as e:  # the others must still be disconnected
+                print(f"disconnect failed: {e}", file=sys.stderr)
 
 async def run(sess, cmds):
     if isinstance(cmds, list):
         results = []
         for c in cmds:
             results.append(await run(sess, c))
+            if error_code(results[-1]):
+                break
         return results
 
-    elif isinstance(cmds, dict):
-        params = dict(cmds)
-        name = params.pop("cmd", None)
-        conn = params.pop("conn", None)
-        args = params.pop("args", [])
-        if conn == "." or conn is None and not (None, name) in COMMANDS:
-        # if no conn is specified, priority to session else current connection
-            conn = sess.current
-        on = type(sess.get(conn)[0]) if conn else None 
-        key = (on, name)
-        if (on, name) not in COMMANDS:
-            raise CmdError(f"Unknown command {name}")
-        else:
-            cmd = COMMANDS[key]
-        if cmd.session: # session is added at runtime
-            args = [sess] + args
-        if cmd.on:
-            target, lock = sess.get(conn)
-            args = [target] + args 
-        else:
-            lock = contextlib.nullcontext()
-        try:
-            res = cmd(*args, **params)
-        except TypeError as e:
-            raise CmdError(f"Bad parameters for {name}: {e}") from e
-        async with lock:
-            return await res
+    try:
+        res = to_dict(await _run_one(sess, cmds))
+    except Exception as e:
+        return error_dict(e)
+    return res
+
+async def _run_one(sess, cmds):
+    if not isinstance(cmds, dict):
+        raise CmdError("Kernel only processes dicts or lists", ERR_USAGE)
+
+    params = dict(cmds)
+    name = params.pop("cmd", None)
+    conn = params.pop("conn", None)
+    args = params.pop("args", [])
+    if conn == "." or conn is None and not (None, name) in COMMANDS:
+    # if no conn is specified, priority to session else current connection
+        conn = sess.current
+    on = type(sess.get(conn)[0]) if conn else None
+    key = (on, name)
+    if key not in COMMANDS:
+        raise CmdError(f"Unknown command {name}", ERR_USAGE)
+    cmd = COMMANDS[key]
+    if cmd.session: # session is added at runtime
+        args = [sess] + args
+    if cmd.on:
+        target, lock = sess.get(conn)
+        args = [target] + args
     else:
-        raise CmdError("Kernel only processes dicts or lists")
+        lock = contextlib.nullcontext()
+    try:
+        inspect.signature(cmd).bind(*args, **params)  # wrapped commands only fail once awaited
+    except TypeError as e:
+        raise CmdError(f"Bad parameters for {name}: {e}", ERR_USAGE) from e
+    async with lock:
+        return await cmd(*args, **params)

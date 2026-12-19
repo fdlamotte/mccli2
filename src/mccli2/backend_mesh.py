@@ -2,7 +2,7 @@ import asyncio
 
 from meshcore import EventType
 
-from .kernel import CmdError
+from .kernel import CmdError, ERR_DEVICE, ERR_NO_REPLY
 
 MIN_REPLY_WAIT = 5  # seconds; the node's suggested timeout is used when it is longer
 
@@ -19,8 +19,10 @@ class MeshLink:
     async def login(self, password=""): # default password is empty
         await self.mc.commands.reset_path(self.contact)
         res = await self.mc.commands.send_login_sync(self.contact, password)
-        if res is None or res.type != EventType.LOGIN_SUCCESS:
-            raise CmdError(f"login to {self.contact['adv_name']} failed (no answer, or refused)")
+        if res is None:
+            raise CmdError(f"login to {self.contact['adv_name']} failed (no answer)", ERR_NO_REPLY)
+        if res.type != EventType.LOGIN_SUCCESS:
+            raise CmdError(f"login to {self.contact['adv_name']} refused", ERR_DEVICE)
 
     async def cmd(self, text):
         """CLI text to the node; returns its reply."""
@@ -31,7 +33,8 @@ class MeshLink:
         try:
             sent = await self.mc.commands.send_cmd(self.contact, text)
             if sent is None or sent.type == EventType.ERROR:
-                raise CmdError(f"could not send: {sent.payload if sent else 'no answer'}")
+                raise CmdError(f"could not send: {sent.payload if sent else 'no answer'}",
+                               ERR_DEVICE if sent else ERR_NO_REPLY)
             wait = max(sent.payload.get("suggested_timeout", 0) / 800, MIN_REPLY_WAIT)
             reply = await asyncio.wait_for(waiting, wait)
         except asyncio.TimeoutError:
@@ -39,7 +42,7 @@ class MeshLink:
         finally:
             waiting.cancel()
         if reply is None:
-            raise CmdError(f"no reply from {self.contact['adv_name']} (is the companion in its ACL? try login)")
+            raise CmdError(f"no reply from {self.contact['adv_name']} (is the companion in its ACL? try login)", ERR_NO_REPLY)
         return reply.payload["text"]
 
     async def status(self):
@@ -51,7 +54,7 @@ class MeshLink:
     async def _request(self, binary_request):
         res = await binary_request(self.contact)
         if res is None:
-            raise CmdError(f"no answer from {self.contact['adv_name']} (is the companion in its ACL? try login)")
+            raise CmdError(f"no answer from {self.contact['adv_name']} (is the companion in its ACL? try login)", ERR_NO_REPLY)
         return res
 
     async def disconnect(self):

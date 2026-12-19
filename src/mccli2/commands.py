@@ -1,10 +1,10 @@
 import asyncio
 import random
 
-from meshcore.events import Event, EventType
+from meshcore.events import EventType
 from meshcore import MeshCore
 
-from .kernel import command, CmdError
+from .kernel import command, CmdError, ERR_NO_CONNECTION
 from .backend_mesh import MeshLink
 from . import backend_companion, kernel
 
@@ -20,42 +20,45 @@ async def connect(session, addr, name=None):
     mc.synced = await backend_companion.listen(mc, lambda e: session.emit({**e, "source": name}), fetch_stored=session.sync_on_connect)
     session.add_connection(mc, name)
     session.current = name
-    return Event(EventType.CONNECTED, {"name": name})
+    return {"connected": name}
 
 @command(session=True, everywhere=True)
 async def to(session, name):
     if name == "/":
         session.current = None
     elif name not in session.connections:
-        raise CmdError(f"No connection {name!r}")
+        raise CmdError(f"No connection {name!r}", ERR_NO_CONNECTION)
     else:
         session.current = name
-    return Event(EventType.OK, {"current": name})
+    return {"current": name}
 
 @command(session=True)
 async def connections(session):
-    return Event(EventType.OK, {"connections": list(session.connections), "current": session.current})
+    return {"connections": list(session.connections), "current": session.current}
 
 @command(session=True)
 async def scan(session, timeout=5.0):
-    return Event(EventType.OK, {"res": await backend_companion.scan(timeout)})
+    return {"res": await backend_companion.scan(timeout)}
 
 @command(on=MeshCore)
 async def infos(mc):
     res = await mc.commands.send_device_query()
-    res.payload = res.payload | mc.self_info
+    if not res.is_error():
+        res.payload = res.payload | mc.self_info
     return res
 
 @command(on=MeshCore)
 async def contacts(mc):
     await mc.ensure_contacts()
-    return Event(EventType.CONTACTS, mc.contacts)
+    return {"contacts": mc.contacts}
 
-@command(on=MeshCore)
-async def node_discover(mc, timeout=5.0):
+@command(on=MeshCore, session=True)
+async def node_discover(mc, session, timeout=5.0):
     tag = random.randint(1, 0xFFFFFFFF)
+    source = next(n for n, (c, _) in session.connections.items() if c is mc)
     # subscribe BEFORE sending; responses carry the tag as hex of its 4 LE bytes
-    sub = mc.subscribe(EventType.DISCOVER_RESPONSE, print,     # printed as they arrive
+    sub = mc.subscribe(EventType.DISCOVER_RESPONSE,            # results, emitted as they arrive
+                       lambda ev: session.emit_result({**kernel.event_to_dict(ev), "source": source}),
                        {"tag": tag.to_bytes(4, "little").hex()})
     try:
         res = await mc.commands.send_node_discover_req(0xFF, tag=tag)
@@ -125,8 +128,8 @@ async def req_status(link):
 
 @command(on=MeshLink)
 async def req_telemetry(link):
-    return await link.telemetry()
+    return {"lpp": await link.telemetry()}
 
 @command(on=MeshLink, fallback=True)
 async def cmd(link, text):
-    return await link.cmd(text)
+    return {"text": await link.cmd(text)}

@@ -67,10 +67,7 @@ def process(sess, line):
         return cmd
 
     async def execute(sess, tag, cmd):
-        try:
-            print(f"[{tag}] {await kernel.run(sess, cmd)}")
-        except Exception as e:
-            print(f"[{tag}] error: {e}")
+        sess.emit_result({**await kernel.run(sess, cmd), "source": tag})
 
     word = line.split(None, 1)[0]
     name, command = lookup(word)

@@ -3,9 +3,11 @@ import contextlib
 import functools
 import inspect
 import sys
+from dataclasses import dataclass, field
 
 from meshcore import MeshCore
 from meshcore.events import Event, EventType
+from meshcore.packets import AdvType
 
 COMMANDS = {}
 CONTEXTS = []
@@ -75,7 +77,81 @@ def error_code(res):
         return next((c for c in map(error_code, res) if c), 0)
     return res.get("error_code", 0) if isinstance(res, dict) and "error" in res else 0
 
-def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}, fallback=False, applyToContacts=False):
+@dataclass
+class Candidate:
+    text: str
+    meta: str = ""          # short hint for the user (usage, kind of node...)
+
+@dataclass
+class CompletionContext:
+    sess: object
+    conn: str = None        # name of the connection the command would run on (None if it has no target)
+    target: object = None   # that connection's object (MeshCore, MeshLink)
+    args: list = field(default_factory=list)   # positional arguments already typed
+
+def user_params(cmd):
+    return list(inspect.signature(cmd).parameters.values())[bool(cmd.on) + bool(cmd.session):]
+
+def usage(cmd):
+    parts = [cmd.name]
+    for p in user_params(cmd):
+        parts.append(f"<{p.name}>" if p.default is inspect.Parameter.empty else f"[{p.name}={p.default}]")
+    return " ".join(parts)
+
+def _candidates(items, text):
+    res, seen = [], set()
+    for it in items:
+        c = it if isinstance(it, Candidate) else Candidate(it) if isinstance(it, str) else Candidate(*it)
+        if c.text not in seen and c.text.lower().startswith(text.lower()):
+            seen.add(c.text)
+            res.append(c)
+    return res
+
+def complete_command(sess, text="", root=False):
+    on = sess.context(root)
+    return _candidates(((n, usage(c)) for (o, n), c in sorted(COMMANDS.items(), key=lambda kv: kv[0][1]) if o == on), text)
+
+def complete_option(cmd, text="", exclude=()):
+    return _candidates(((p.name, "required" if p.default is inspect.Parameter.empty else f"default {p.default!r}")
+                        for p in user_params(cmd) if p.name not in exclude), text)
+
+def short_options(cmd):
+    return {**{p.name: p.name for p in user_params(cmd) if len(p.name) == 1}, **cmd.shorts}
+
+def complete_short_option(cmd, text="", exclude=()):
+    return _candidates(((letter, name) for letter, name in short_options(cmd).items() if name not in exclude), text)
+
+def complete_param(sess, cmd, name, text="", args=()):
+    param = next((p for p in user_params(cmd) if p.name == name), None)
+    if param is None:
+        return []
+    provider = cmd.complete.get(name)
+    if provider is None:
+        return _candidates(["true", "false"], text) if isinstance(param.default, bool) else []
+    ctx = CompletionContext(sess, args=list(args))
+    if cmd.on:
+        ctx.conn = sess.current
+        try:
+            ctx.target = sess.get(ctx.conn)[0]
+        except CmdError:
+            return []
+    return _candidates(provider(ctx), text)
+
+CONTACT_TYPES = {1: "client", 2: "repeater", 3: "room", 4: "sensor"}
+
+CONNECTABLE = (AdvType.REPEATER.value, AdvType.ROOM.value, AdvType.SENSOR.value)
+
+def contact_names(ctx, types=None):
+    return [(c["adv_name"], CONTACT_TYPES.get(c.get("type"), "")) for c in ctx.target.contacts.values()
+            if c.get("adv_name") and (types is None or c.get("type") in types)]
+
+def connectable_names(ctx):
+    return contact_names(ctx, CONNECTABLE)
+
+def connection_names(ctx):
+    return [(n, type(c).__name__) for n, (c, _) in ctx.sess.connections.items()] + [("/", "no connection")]
+
+def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}, fallback=False, applyToContacts=False, complete=None):
     """ Decorator to register a comand """
     def register(fn):
         fn.name = name or fn.__name__
@@ -83,6 +159,7 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
         fn.session = session
         fn.shorts = shorts
         fn.applyToContacts = applyToContacts
+        fn.complete = complete or {}   # parameter name -> provider of values
 
         if applyToContacts:
             from .backend_mesh import MeshLink
@@ -93,7 +170,7 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
             async def on_link(link, *args, **kwargs):
                 return await fn(link.mc, link.contact, *args, **kwargs)
             on_link.__signature__ = sig.replace(parameters=[inspect.Parameter("link", inspect.Parameter.POSITIONAL_OR_KEYWORD)] + extra)
-            command(on_link, name=fn.name, on=MeshLink, session=session, shorts=shorts, fallback=fallback)
+            command(on_link, name=fn.name, on=MeshLink, session=session, shorts=shorts, fallback=fallback, complete=complete)
 
             @functools.wraps(fn)
             async def on_mc(mc, node, *args, **kwargs):
@@ -103,7 +180,8 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
                     raise CmdError(f"Unknown contact {node}")
                 return await fn(mc, contact, *args, **kwargs)
             on_mc.__signature__ = sig.replace(parameters=[inspect.Parameter("mc", inspect.Parameter.POSITIONAL_OR_KEYWORD), inspect.Parameter("node", inspect.Parameter.POSITIONAL_OR_KEYWORD)] + extra)
-            command(on_mc, name=fn.name, on=MeshCore, session=session, shorts=shorts, fallback=fallback)
+            command(on_mc, name=fn.name, on=MeshCore, session=session, shorts=shorts, fallback=fallback,
+                    complete={"node": contact_names, **(complete or {})})
             return fn
 
         COMMANDS [(on, fn.name)] = fn
@@ -121,6 +199,9 @@ class MeshSession:
         self.current = None
         self.tasks = set()
         self.sync_on_connect = False
+        self.scanned = {}               # last scan: advertised name -> address
+        self.auto_update_contacts = False   # let meshcore refresh the contacts when nodes advertise or their path changes
+        self.preload_contacts = False   # load the contacts right after connecting (completion lists them without any I/O)
         self.display = lambda event: print(event)               # events coming from the nodes
         self.display_result = lambda res: self.display(res)     # results of commands
 
@@ -139,6 +220,14 @@ class MeshSession:
         if name not in self.connections:
             raise CmdError(f"No connection {name!r}" if name else "No connection", ERR_NO_CONNECTION)
         return self.connections[name]
+
+    def scanned_devices(self):
+        """Devices of the last scan, by advertised name or by address (connect takes both), as (text, hint)."""
+        return [(n, a) for n, a in self.scanned.items()] + [(a, n) for n, a in self.scanned.items()]
+
+    def context(self, root=False):
+        """Key under which the commands usable now are registered: the type of the current connection, None for the root ones."""
+        return None if root or self.current is None else type(self.get()[0])
 
     def fallback_cmd(self):
         con = self.connections.get(self.current)

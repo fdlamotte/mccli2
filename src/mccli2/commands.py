@@ -4,25 +4,28 @@ import random
 from meshcore.events import EventType
 from meshcore import MeshCore
 
-from .kernel import command, CmdError, ERR_NO_CONNECTION
+from .kernel import command, CmdError, ERR_NO_CONNECTION, connectable_names, connection_names
 from .backend_mesh import MeshLink
 from . import backend_companion, kernel
 
 kernel.add_context(MeshCore)
 kernel.add_context(MeshLink)
 
-@command(session=True)
+@command(session=True, complete={"addr": lambda ctx: ctx.sess.scanned_devices()})
 async def connect(session, addr, name=None):
     if name is None:
         name=str(addr)
     mc = await backend_companion.connect(addr)
+    if session.preload_contacts:
+        await mc.ensure_contacts()   # the node only sends them when asked, and completion lists them without any I/O
 
     mc.synced = await backend_companion.listen(mc, lambda e: session.emit({**e, "source": name}), fetch_stored=session.sync_on_connect)
     session.add_connection(mc, name)
     session.current = name
+    mc.auto_update_contacts = session.auto_update_contacts
     return {"connected": name}
 
-@command(session=True, everywhere=True)
+@command(session=True, everywhere=True, complete={"name": connection_names})
 async def to(session, name):
     if name == "/":
         session.current = None
@@ -38,7 +41,8 @@ async def connections(session):
 
 @command(session=True)
 async def scan(session, timeout=5.0):
-    return {"res": await backend_companion.scan(timeout)}
+    session.scanned = await backend_companion.scan(timeout)
+    return {"res": session.scanned}
 
 @command(on=MeshCore)
 async def infos(mc):
@@ -73,7 +77,7 @@ async def cli(mc, text):
     res = await mc.commands.run_cli_command(text)
     return res
 
-@command(on=MeshCore, session=True, name="connect", shorts={"p":"password"})
+@command(on=MeshCore, session=True, name="connect", shorts={"p":"password"}, complete={"node": connectable_names})
 async def mesh_connect(mc, session, node, name=None, password=None):
     await mc.ensure_contacts()
     name = name or node

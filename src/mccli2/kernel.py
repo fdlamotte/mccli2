@@ -50,7 +50,10 @@ def event_to_dict(ev):
     elif payload is not None:                       # can't be flattened
         res["payload"] = payload
     if ev.attributes:
-        res["mc_event_attributes"] = ev.attributes
+        in_payload = ev.payload if isinstance(ev.payload, dict) else {}
+        attrs = {k: v for k, v in ev.attributes.items() if k not in in_payload}
+        if attrs:
+            res["mc_event_attributes"] = attrs
     if ev.is_error():
         reason = res.get("reason") or res.get("error") or res.get("code_string")
         res["error"] = str(reason) if reason else "device error"

@@ -19,10 +19,9 @@ async def main(argv):
         json_string = args.json_string if args.json_string else sys.stdin.read() if args.json_stdin else None
     
         if json_string is None:
-            await frontend_interactive.start(sess, devices=args.devices)
+            await frontend_interactive.begin(sess, args.devices)
         else:
-            if args.devices:
-                print(await frontend_json.start(sess, args.devices))
+            print(await frontend_json.begin(sess, args.devices))
             print(await frontend_json.process(sess, json_string))
     except Exception as e:
         print(f"Error {e}")

@@ -51,22 +51,20 @@ def process(sess, line):
             params[p.name] = cast_value(p, a)
         return params
     
-    def parse(words):
-        """'msg bob hello' -> {'cmd': 'msg', 'contact': 'bob', 'text': 'hello'}"""
-        name, *args = words
-        if name[0] == "/" : # root
-            name = name[1:]
-            on = None
-        elif sess.current is None:
-            on = None
+    def lookup(word):
+        """The command a word names, as (name, command or None); a leading / means the root."""
+        if word[0] == "/":
+            name, on = word[1:], None
         else:
-            on = type(sess.get()[0])
+            name, on = word, None if sess.current is None else type(sess.get()[0])
+        return name, kernel.COMMANDS.get((on, name))
 
-        cmd = kernel.COMMANDS[(on,name)]
-        args, opts = make_opts(cmd, args)
-        params = make_params(cmd, args) | opts
-
-        return {"cmd": name} | params
+    def parse(name, command, words):
+        cmd = {"cmd": name}
+        args, opts = make_opts(command, words[1:])
+        params = make_params(command, args)
+        cmd = cmd | params | opts
+        return cmd
 
     async def execute(sess, tag, cmd):
         try:
@@ -74,10 +72,17 @@ def process(sess, line):
         except Exception as e:
             print(f"[{tag}] error: {e}")
 
-    try:
-        cmd = parse(shlex.split(line))
-    except (KeyError, ValueError):
-        fallback_cmd = sess.fallback_cmd()
+    word = line.split(None, 1)[0]
+    name, command = lookup(word)
+    if command is not None:
+        try:
+            cmd = parse(name, command, shlex.split(line))
+        except ValueError as e:   # a command of ours, badly written: never sent to the node
+            print(f"bad parameters for {name}: {e}")
+            return
+    else:
+        # not one of ours: the node's CLI may know it, and gets the line as it was typed
+        fallback_cmd = None if word[0] == "/" else sess.fallback_cmd()
         if fallback_cmd is None:
             print(f"bad command: {line}")
             return
@@ -85,7 +90,8 @@ def process(sess, line):
     tag = f"{cmd.get('conn','-')}"
     sess.spawn(execute(sess, tag, cmd))
 
-async def start(sess, devices=[]):
+async def begin(sess, devices=[]):
+    sess.sync_on_connect = True   # show the messages the node stored while we were away
     p_sess = PromptSession()
     with patch_stdout():
         for d in devices:

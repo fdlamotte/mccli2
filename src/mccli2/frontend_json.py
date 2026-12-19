@@ -1,4 +1,5 @@
 import json
+import sys
 
 from meshcore.events import Event, EventType
 
@@ -23,5 +24,6 @@ async def process(sess, json_string):
         raise CmdError(f"Invalid JSON: {e}") from e
     return dumps(await kernel.run(sess, commands))
 
-async def start(sess, devices=[]):
+async def begin(sess, devices=[]):
+    sess.display = lambda event: print(dumps(event), file=sys.stderr)
     return dumps(await kernel.run(sess, [{'cmd': 'connect', 'addr': d} for d in devices]))

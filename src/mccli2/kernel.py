@@ -60,7 +60,7 @@ class MeshSession:
         self.connections = {}
         self.current = None
         self.tasks = set()
-        self.sync_on_connect = True
+        self.sync_on_connect = False
         self.display = lambda event: print(event)
 
     def spawn(self, coro):

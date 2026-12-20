@@ -36,6 +36,7 @@ class MeshSession:
         self.sync_on_connect = False
         self.scanned = []               # last scan: the Targets it found
         self.auto_update_contacts = False   # let meshcore refresh the contacts when nodes advertise or their path changes
+        self.startup_scan = False       # let the frontend scan before it connects the devices asked for at startup
         self.preload_contacts = False   # load the contacts right after connecting (completion lists them without any I/O)
         self.display = lambda event: print(event)               # events coming from the nodes
         self.display_result = lambda res: self.display(res)     # results of commands

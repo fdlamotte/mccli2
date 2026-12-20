@@ -33,6 +33,6 @@ async def process(sess, json_string):
 
 async def begin(sess, devices=[]):
     sess.display, sess.display_result = display_event, display_result
-    res = await kernel.run(sess, [{'cmd': 'connect', 'addr': d} for d in devices])
+    res = await kernel.run(sess, ([{'cmd': 'scan'}] if sess.startup_scan else []) + [{'cmd': 'connect', 'addr': d} for d in devices])
     sess.emit_result(res)
     return error_code(res)

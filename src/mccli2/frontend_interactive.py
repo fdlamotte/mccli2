@@ -103,6 +103,8 @@ async def begin(sess, devices=[]):
     sess.display_result = display_result
     p_sess = PromptSession(completer=MeshCompleter(sess))
     with patch_stdout():
+        if sess.startup_scan:
+            sess.emit_result(await kernel.run(sess, {"cmd": "scan"}))
         for d in devices:
             process(sess, f"connect {d}")
 

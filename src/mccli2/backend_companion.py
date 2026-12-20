@@ -55,8 +55,8 @@ async def scan(timeout=5.0):
     try:
         async with _ble_lock:
             found = await BleakScanner.discover(timeout=timeout, return_adv=True)
-    except BleakError as e:
-        raise CmdError(f"scan failed: {e}")
+    except (BleakError, OSError) as e:   # OSError: no bluetooth stack on the machine
+        raise CmdError(f"BLE scan failed: {e}") from e
     return {adv.local_name: d.address for d, adv in found.values()
             if adv.local_name and adv.local_name.startswith("MeshCore")}
 

@@ -20,10 +20,11 @@ _ble_lock = asyncio.Lock()
 MDNS_SERVICE = "_meshcore._tcp.local."   # what a companion with a TCP interface advertises
 MDNS_TIMEOUT = 2.0                       # seconds spent listening for the answers
 
-async def connect_ble(device=None):
+async def connect_ble(device=None, pin=None):
+    """A companion over BLE; `pin` pairs with it (through the OS) if given."""
     try:
         async with _ble_lock:
-            mc = await MeshCore.create_ble(device)  # scans if address is None
+            mc = await MeshCore.create_ble(device, pin=pin)  # scans if address is None
         if mc is None:
             raise CmdError("BLE connection failed", ERR_CONNECT)
     except Exception as e:

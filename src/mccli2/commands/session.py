@@ -144,7 +144,7 @@ async def open_serial(session, address, name, baud, repeater):
     return res
 
 @command(session=True, shorts={"p": "password"}, complete={"addr": connect_targets, "via": via_names, "kind": connect_kinds})
-async def connect(session, addr=None, name=None, via=None, password=None, repeater=False, baud=DEFAULT_BAUD, kind=None):
+async def connect(session, addr=None, name=None, via=None, password=None, repeater=False, baud=DEFAULT_BAUD, kind=None, pin=None):
     """Connect to a companion (BLE, TCP or serial), a repeater, room or sensor (serial, or through a companion).
 
     addr: [ble:|tcp:|serial:|mesh:]address, tcp as host[:port] (port 5000 by default); without the kind, it is told from the last scan, from the address, or from the contacts; without addr, asks to choose among what a scan finds (BLE and TCP are scanned the first time only, scan again to refresh; kind, via, password, repeater and baud narrow the choice)
@@ -154,9 +154,10 @@ async def connect(session, addr=None, name=None, via=None, password=None, repeat
     repeater: serial line of a repeater, room or sensor: do not try the companion protocol first
     baud: serial line speed
     kind: ble, tcp, serial or mesh: only connect to that kind of target (an address that does not tell its kind is taken for one of it); completion lists only that kind
+    pin: BLE pin: pairs with the companion (through the OS) using it
     """
     if addr is None:
-        kind = kind or ("mesh" if via or password is not None else "serial" if repeater or baud != DEFAULT_BAUD else None)
+        kind = kind or ("mesh" if via or password is not None else "serial" if repeater or baud != DEFAULT_BAUD else "ble" if pin is not None else None)
         target = await choose_target(session, kind, via)
     else:
         target = await resolve_target(session, addr, via, kind)
@@ -166,6 +167,8 @@ async def connect(session, addr=None, name=None, via=None, password=None, repeat
         raise CmdError(f"repeater and baud only apply to a serial line, not to {target.kind}", ERR_USAGE)
     if password is not None and target.kind != "mesh":
         raise CmdError(f"password only applies to a node reached through a companion, not to {target.kind}", ERR_USAGE)
+    if pin is not None and target.kind != "ble":
+        raise CmdError(f"pin only applies to a BLE companion, not to {target.kind}", ERR_USAGE)
     name = name or target.default_name()
     if name in session.connections:
         raise CmdError(f"{name} is already connected")
@@ -178,7 +181,7 @@ async def connect(session, addr=None, name=None, via=None, password=None, repeat
             return {"kind": "mesh", **await open_mesh(session, target.via, target.address, name, password)}
     if target.kind == "serial":
         return await open_serial(session, target.address, name, baud, repeater)
-    mc = await (open_tcp(target) if target.kind == "tcp" else backend_companion.connect_ble(target.address))
+    mc = await (open_tcp(target) if target.kind == "tcp" else backend_companion.connect_ble(target.address, None if pin is None else str(pin)))
     await attach_companion(session, mc, name)
     return {"connected": name, "kind": target.kind}
 

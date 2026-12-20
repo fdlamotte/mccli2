@@ -4,7 +4,7 @@
 
 Usable at any time (typed with a leading `/` in the interactive frontend when a connection is current).
 
-### `connect [addr=None] [name=None] [via=None] [password=None] [repeater=False] [baud=115200] [kind=None]`
+### `connect [addr=None] [name=None] [via=None] [password=None] [repeater=False] [baud=115200] [kind=None] [pin=None]`
 
 Connect to a companion (BLE, TCP or serial), a repeater, room or sensor (serial, or through a companion).
 
@@ -15,6 +15,7 @@ Connect to a companion (BLE, TCP or serial), a repeater, room or sensor (serial,
 - `repeater`: serial line of a repeater, room or sensor: do not try the companion protocol first
 - `baud`: serial line speed
 - `kind`: ble, tcp, serial or mesh: only connect to that kind of target (an address that does not tell its kind is taken for one of it); completion lists only that kind
+- `pin`: BLE pin: pairs with the companion (through the OS) using it
 
 Short options: `-p` = `--password`
 

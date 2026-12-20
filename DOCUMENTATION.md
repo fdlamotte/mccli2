@@ -11,6 +11,14 @@ Connect to a companion over BLE.
 - `addr`: address or name (see scan)
 - `name`: connection name (default: addr)
 
+### `connect_serial <port> [name=None] [baud=115200]`
+
+Connect to a repeater, room or sensor on a serial line, through its CLI.
+
+- `port`: serial port, by name or device (see scan_serial)
+- `name`: connection name (default: the port's name)
+- `baud`: line speed
+
 ### `connections`
 
 List connections.
@@ -26,6 +34,10 @@ List commands, or document one.
 Scan for BLE devices.
 
 - `timeout`: seconds
+
+### `scan_serial`
+
+List the serial ports.
 
 ### `to <name>`
 
@@ -124,3 +136,11 @@ Request node telemetry.
 ### `reset_path`
 
 Reset the path to a contact.
+
+## Serial repeater, room and sensor commands
+
+Usable when the current connection is a SerialLink.
+
+### `cmd <text>`
+
+Run a line in the node's CLI (used for unknown commands).

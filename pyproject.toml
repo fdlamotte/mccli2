@@ -20,6 +20,8 @@ license-files = ["LICEN[CS]E*"]
 dependencies = [ "meshcore >= 2.3.24",
 				 "bleak >= 0.22",
 				 "prompt_toolkit >= 3.0.50", 
+				 "pyserial >= 3.5",
+				 "pyserial-asyncio-fast",
 			   ]
 
 [project.urls]

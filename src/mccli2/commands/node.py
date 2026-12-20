@@ -1,5 +1,6 @@
-"""Commands of a repeater, room or sensor (MeshLink)."""
+"""Commands of a repeater, room or sensor: through a companion (MeshLink) or on a serial line (SerialLink)."""
 from ..backend_mesh import MeshLink
+from ..backend_serial import SerialLink
 from .base import command
 
 @command(on=MeshLink, shorts={"p":"password"})
@@ -23,5 +24,10 @@ async def req_telemetry(link):
 
 @command(on=MeshLink, fallback=True)
 async def cmd(link, text):
+    """Run a line in the node's CLI (used for unknown commands)."""
+    return {"text": await link.cmd(text)}
+
+@command(on=SerialLink, name="cmd", fallback=True)
+async def serial_cmd(link, text):
     """Run a line in the node's CLI (used for unknown commands)."""
     return {"text": await link.cmd(text)}

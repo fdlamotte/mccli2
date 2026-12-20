@@ -1,8 +1,12 @@
 """Commands of the session itself: connections, scan, help. Available whatever the current connection."""
+import asyncio
+from pathlib import PurePath
+
 from ..helpers.errors import CmdError, ERR_NO_CONNECTION
 from ..helpers import helpdoc
-from .. import backend_companion
-from .base import command, connection_names
+from .. import backend_companion, backend_serial
+from ..backend_serial import SerialLink
+from .base import command, connection_names, serial_ports
 
 @command(session=True, complete={"addr": lambda ctx: ctx.sess.scanned_devices()})
 async def connect(session, addr, name=None):
@@ -22,6 +26,26 @@ async def connect(session, addr, name=None):
     session.current = name
     mc.auto_update_contacts = session.auto_update_contacts
     return {"connected": name}
+
+@command(session=True, complete={"port": serial_ports})
+async def connect_serial(session, port, name=None, baud=115200):
+    """Connect to a repeater, room or sensor on a serial line, through its CLI.
+
+    port: serial port, by name or device (see scan_serial)
+    name: connection name (default: the port's name)
+    baud: line speed
+    """
+    ports = await asyncio.to_thread(backend_serial.scan)
+    address = ports[port]["address"] if port in ports else port
+    name = name or PurePath(address).name
+    if name in session.connections:
+        raise CmdError(f"{name} is already connected")
+    if any(isinstance(c, SerialLink) and c.port == address for c, _ in session.connections.values()):
+        raise CmdError(f"{address} is already connected")
+    link = await SerialLink.open(address, baud, lambda e: session.emit({**e, "source": name}))
+    session.add_connection(link, name)
+    session.current = name
+    return {"connected": name, "port": address}
 
 @command(session=True, everywhere=True, complete={"name": connection_names})
 async def to(session, name):
@@ -47,6 +71,11 @@ async def scan(session, timeout=5.0):
     """
     session.scanned = await backend_companion.scan(timeout)
     return {"res": session.scanned}
+
+@command
+async def scan_serial():
+    """List the serial ports."""
+    return {"res": await asyncio.to_thread(backend_serial.scan)}
 
 @command(session=True, everywhere=True, name="help", complete={"name": helpdoc.command_names})
 async def help_command(session, name=None):

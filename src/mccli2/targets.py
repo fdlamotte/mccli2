@@ -95,17 +95,34 @@ def match_mdns(name, services):
     return next((s for s in services if name in s["name"].lower() or s["host"] and name in s["host"].lower()), None)
 
 
-def resolve(text, known=(), via=None):
+def of_kind(text, kind):
+    """The target of a text that is known to be of that kind, whatever its shape."""
+    if kind == "tcp":
+        host, port = split_host_port(text)
+        return Target("tcp", host, port=port)
+    return Target(kind, text)
+
+
+def resolve(text, known=(), via=None, kind=None):
     """The target `text` stands for, or None if nothing tells (the caller then tries the contacts, then BLE).
 
-    In this order: a kind prefix, `via` (a node reached through a companion), what the last scan found
-    (`known`, by name or address), the shape of the address.
-    Raises ValueError for an address that is written badly."""
-    if (t := explicit(text)) is not None:
+    Raises ValueError for an address that is written badly, or of another kind than the one asked."""
+    if kind is not None and kind not in KINDS:
+        raise ValueError(f"kind is one of {', '.join(KINDS)}")
+
+    def checked(t):
+        if kind not in (None, t.kind):
+            raise ValueError(f"{text} is a {t.kind} target, not a {kind} one")
         return t
+
+    if (t := explicit(text)) is not None:
+        return checked(t)
     if via is not None:
-        return Target("mesh", text, via=via)
+        return checked(Target("mesh", text, via=via))
     for t in known:
-        if text in (t.name, t.address):
+        if kind in (None, t.kind) and text in (t.name, t.address):
             return t
-    return guess(text)
+    t = guess(text)
+    if t is not None:
+        return checked(t)
+    return None if kind is None else of_kind(text, kind)

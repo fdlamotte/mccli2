@@ -31,9 +31,3 @@ Issues = "https://github.com/fdlamotte/mccli2/issues"
 
 [project.scripts]
 mccli2 = "mccli2.__main__:cli"
-
-[project.optional-dependencies]
-test = ["pytest"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]

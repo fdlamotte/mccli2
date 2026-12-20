@@ -12,6 +12,7 @@ from .introspect import user_params, usage, short_options, lookup
 class Candidate:
     text: str
     meta: str = ""          # short hint for the user (usage, kind of node...)
+    aliases: tuple = ()     # other (text, meta) the same thing can be typed as: proposed only to what starts like one of them
 
 @dataclass
 class CompletionContext:
@@ -19,14 +20,18 @@ class CompletionContext:
     conn: str = None        # name of the connection the command would run on (None if it has no target)
     target: object = None   # that connection's object (MeshCore, MeshLink)
     args: list = field(default_factory=list)   # positional arguments already typed
+    opts: dict = field(default_factory=dict)   # options already typed: name -> value ("" for a flag, or when none is typed yet)
 
 def _candidates(items, text):
     res, seen = [], set()
     for it in items:
         c = it if isinstance(it, Candidate) else Candidate(it) if isinstance(it, str) else Candidate(*it)
-        if c.text not in seen and c.text.lower().startswith(text.lower()):
-            seen.add(c.text)
-            res.append(c)
+        # listed once, under its text; completed from an alias only for someone who starts typing that
+        for t, meta in [(c.text, c.meta), *c.aliases]:
+            if t not in seen and t.lower().startswith(text.lower()):
+                seen.add(t)
+                res.append(Candidate(t, meta))
+                break
     return res
 
 def complete_command(sess, text="", root=False):
@@ -40,14 +45,25 @@ def complete_option(cmd, text="", exclude=()):
 def complete_short_option(cmd, text="", exclude=()):
     return _candidates(((letter, name) for letter, name in short_options(cmd).items() if name not in exclude), text)
 
-def complete_param(sess, cmd, name, text="", args=()):
+def typed_options(cmd, words):
+    """The options among `words` (completed ones), by their long name, with their value: --name=value, -nvalue, --flag."""
+    shorts, opts = short_options(cmd), {}
+    for w in words:
+        if w.startswith("--"):
+            name, _, value = w[2:].partition("=")
+            opts[name] = value
+        elif w.startswith("-") and len(w) > 1:
+            opts[shorts.get(w[1], w[1])] = w[2:]
+    return opts
+
+def complete_param(sess, cmd, name, text="", args=(), opts=None):
     param = next((p for p in user_params(cmd) if p.name == name), None)
     if param is None:
         return []
     provider = cmd.complete.get(name)
     if provider is None:
         return _candidates(["true", "false"], text) if isinstance(param.default, bool) else []
-    ctx = CompletionContext(sess, args=list(args))
+    ctx = CompletionContext(sess, args=list(args), opts=dict(opts or {}))
     if cmd.on:
         ctx.conn = sess.current
         try:
@@ -106,13 +122,13 @@ def candidates(sess, text):
 
     shorts = short_options(cmd)
     flags = {p.name for p in user_params(cmd) if isinstance(p.default, bool)}
-    given = {w[2:].partition("=")[0] if w.startswith("--") else shorts.get(w[1], w[1])
-             for w in words[1:-1] if w.startswith("-") and len(w) > 1}
+    opts = typed_options(cmd, words[1:-1])
+    given = set(opts)
 
     if partial.startswith("--") and "=" in partial:       # value of an option
         opt, _, value = partial[2:].partition("=")
         at = start + text[start:].index("=") + 1
-        for c in complete_param(sess, cmd, opt, value, positional):
+        for c in complete_param(sess, cmd, opt, value, positional, opts):
             yield c, at, shlex.quote(c.text)
     elif partial.startswith("--"):                        # name of a long option
         for c in complete_option(cmd, partial[2:], exclude=given):
@@ -125,10 +141,10 @@ def candidates(sess, text):
     elif partial.startswith("-"):                         # value of a short option, glued to it: -pSecret
         name = shorts.get(partial[1], partial[1])
         if name not in flags:
-            for c in complete_param(sess, cmd, name, partial[2:], positional):
+            for c in complete_param(sess, cmd, name, partial[2:], positional, opts):
                 yield c, start + 2, shlex.quote(c.text)
     else:                                                 # a positional argument
         params = user_params(cmd)
         if len(positional) < len(params):
-            for c in complete_param(sess, cmd, params[len(positional)].name, partial, positional):
+            for c in complete_param(sess, cmd, params[len(positional)].name, partial, positional, opts):
                 yield c, start, shlex.quote(c.text)

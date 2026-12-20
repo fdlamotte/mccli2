@@ -11,43 +11,42 @@ from .. import backend_companion, backend_serial, targets
 from ..backend_mesh import MeshLink
 from ..backend_serial import SerialLink
 from ..targets import DEFAULT_BAUD, Target
-from .base import command, companion_names, connect_targets, connection_names, CONNECTABLE, CONTACT_TYPES
+from .base import command, connect_kinds, connect_targets, connection_names, default_gateway, gateways_for, via_names, CONNECTABLE, CONTACT_TYPES
 from .companion import open_mesh
 
 PORT_RELEASE = 0.5   # seconds a serial port is given to be released after a failed attempt
 
-def default_gateway(session):
-    """The companion connection a node is reached through when none is given: the current one (or the one
-    the current node was reached through), else the only companion there is."""
-    current = session.connections.get(session.current)
-    if current and isinstance(current[0], MeshCore):
-        return session.current
-    if current and isinstance(current[0], MeshLink):
-        return current[0].gateway
-    companions = [n for n, (c, _) in session.connections.items() if isinstance(c, MeshCore)]
-    return companions[0] if len(companions) == 1 else None
-
 def serial_targets(ports):
     return [Target("serial", p["address"], name=n, description=p["description"]) for n, p in ports.items()]
 
-async def resolve_target(session, addr, via):
+async def find_gateways(session, name):
+    """The companion connections that know a connectable node called `name`, the default gateway first."""
+    for mc, lock in list(session.connections.values()):
+        if isinstance(mc, MeshCore):
+            async with lock:
+                await mc.ensure_contacts()
+    return gateways_for(session, name)
+
+async def resolve_target(session, addr, via, kind=None):
     """The Target `addr` stands for (see targets.resolve), else a contact of the gateway, else a BLE device."""
     try:
         ports = serial_targets(await asyncio.to_thread(backend_serial.scan))
-        target = targets.resolve(addr, session.scanned + ports, via)
-        if target is None and (gateway := default_gateway(session)):
-            mc, lock = session.get(gateway)
-            async with lock:
-                await mc.ensure_contacts()
-            if mc.get_contact_by_name(addr):
-                target = Target("mesh", addr)
+        target = targets.resolve(addr, session.scanned + ports, via, kind)
+        if target is None and await find_gateways(session, addr):
+            target = Target("mesh", addr)
     except ValueError as e:
         raise CmdError(str(e), ERR_USAGE) from e
     target = target or Target("ble", addr)
     if target.kind == "serial":   # `serial:ttyUSB0` too: the short name of a port
         target = dataclasses.replace(target, address=next((p.address for p in ports if p.name == target.address), target.address))
     if target.kind == "mesh" and target.via is None:
+        # the default gateway if it knows the node (or if none does), else the only companion that does
+        known = [] if via else await find_gateways(session, target.address)
         gateway = via or default_gateway(session)
+        if known and gateway not in known:
+            if len(known) > 1:
+                raise CmdError(f"{target.address} is known by several companions ({', '.join(known)}): give via", ERR_USAGE)
+            gateway = known[0]
         if gateway is None:
             raise CmdError(f"no companion to reach {addr} through: connect one, or give via", ERR_NO_CONNECTION)
         target = target.with_via(gateway)
@@ -114,18 +113,19 @@ async def open_serial(session, address, name, baud, repeater):
     session.current = name
     return res
 
-@command(session=True, shorts={"p": "password", "r": "repeater"}, complete={"addr": connect_targets, "via": companion_names})
-async def connect(session, addr, name=None, via=None, password=None, repeater=False, baud=DEFAULT_BAUD):
+@command(session=True, shorts={"p": "password"}, complete={"addr": connect_targets, "via": via_names, "kind": connect_kinds})
+async def connect(session, addr, name=None, via=None, password=None, repeater=False, baud=DEFAULT_BAUD, kind=None):
     """Connect to a companion (BLE, TCP or serial), a repeater, room or sensor (serial, or through a companion).
 
     addr: [ble:|tcp:|serial:|mesh:]address, tcp as host[:port] (port 5000 by default); without the kind, it is told from the last scan, from the address, or from the contacts
     name: connection name (default: from the address)
-    via: companion connection to reach a repeater, room or sensor through (default: the current one)
+    via: companion connection to reach a repeater, room or sensor through (default: the current one, else the only one that knows the node)
     password: -p; login password of a node reached through a companion
     repeater: serial line of a repeater, room or sensor: do not try the companion protocol first
     baud: serial line speed
+    kind: ble, tcp, serial or mesh: only connect to that kind of target (an address that does not tell its kind is taken for one of it); completion lists only that kind
     """
-    target = await resolve_target(session, addr, via)
+    target = await resolve_target(session, addr, via, kind)
     if via is not None and target.kind != "mesh":
         raise CmdError(f"via only applies to a node reached through a companion, not to {target.kind}", ERR_USAGE)
     if (repeater or baud != DEFAULT_BAUD) and target.kind != "serial":

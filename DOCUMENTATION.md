@@ -4,16 +4,17 @@
 
 Usable at any time (typed with a leading `/` in the interactive frontend when a connection is current).
 
-### `connect <addr> [name=None] [via=None] [password=None] [repeater=False] [baud=115200]`
+### `connect <addr> [name=None] [via=None] [password=None] [repeater=False] [baud=115200] [kind=None]`
 
 Connect to a companion (BLE, TCP or serial), a repeater, room or sensor (serial, or through a companion).
 
 - `addr`: [ble:|tcp:|serial:|mesh:]address, tcp as host[:port] (port 5000 by default); without the kind, it is told from the last scan, from the address, or from the contacts
 - `name`: connection name (default: from the address)
-- `via`: companion connection to reach a repeater, room or sensor through (default: the current one)
+- `via`: companion connection to reach a repeater, room or sensor through (default: the current one, else the only one that knows the node)
 - `password`: -p; login password of a node reached through a companion
 - `repeater`: serial line of a repeater, room or sensor: do not try the companion protocol first
 - `baud`: serial line speed
+- `kind`: ble, tcp, serial or mesh: only connect to that kind of target (an address that does not tell its kind is taken for one of it); completion lists only that kind
 
 Short options: `-p` = `--password`
 

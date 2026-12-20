@@ -56,10 +56,17 @@ class MeshSession:
             raise CmdError(f"No connection {name!r}" if name else "No connection", ERR_NO_CONNECTION)
         return self.connections[name]
 
-    def scanned_devices(self):
-        """What the last scan found, by name or by address (connect takes both), as (text, hint)."""
-        return [(t.name or t.address, f"{t.kind} {t.address}") for t in self.scanned] + \
-               [(t.address, f"{t.kind} {t.name}") for t in self.scanned if t.name]
+    def scanned_devices(self, kind=None):
+        """What the last scan found (of that kind, if given), as (text, hint, aliases) for connect."""
+        found = [t for t in self.scanned if kind in (None, t.kind)]
+        names = [t.name for t in found if t.name]
+        res = []
+        for t in found:
+            if t.name and names.count(t.name) == 1:
+                res.append((t.name, f"{t.kind} {t.address}", ((t.address, f"{t.kind} {t.name}"),)))
+            else:
+                res.append((t.address, f"{t.kind} {t.name or ''}".strip()))
+        return res
 
     def context(self, root=False):
         """Key under which the commands usable now are registered: the type of the current connection, None for the root ones."""

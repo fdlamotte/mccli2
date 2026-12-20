@@ -122,6 +122,14 @@ async def open_sink(out):
             p.stdin.close()
         await asyncio.gather(p.wait(), show)
 
+def flat(res):
+    """The result dicts of a result, in order: a list (of a seq or a par, nested or not) is flattened, None is dropped."""
+    if isinstance(res, list):
+        for r in res:
+            yield from flat(r)
+    elif res is not None:
+        yield res
+
 async def run_out(sess, cmds):
     """A command with "out": its results go to the sink; None is returned, but for an error."""
     cmds = dict(cmds)
@@ -137,13 +145,21 @@ async def run_out(sess, cmds):
                 sink.reset(token)
             if error_code(res):
                 return res
-            write(res)
+            for r in flat(res):
+                write(r)
     except Exception as e:
         return error_dict(e)
 
 async def run(sess, cmds):
     if isinstance(cmds, dict) and "out" in cmds:
         return await run_out(sess, cmds)
+    if isinstance(cmds, dict) and ("seq" in cmds or "par" in cmds):
+        kind = "seq" if "seq" in cmds else "par"
+        if not isinstance(cmds[kind], list):
+            return error_dict(CmdError(f"{kind} is a list of commands", ERR_USAGE))
+        if kind == "par":   # at once; run gives errors as results, so one failing does not cancel the others
+            return list(await asyncio.gather(*(run(sess, c) for c in cmds["par"])))
+        cmds = cmds["seq"]   # one after the other, up to the first error: that is what a list does
 
     async def _run_one(sess, cmds):
         if not isinstance(cmds, dict):

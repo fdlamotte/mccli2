@@ -52,6 +52,36 @@ async def resolve_target(session, addr, via, kind=None):
         target = target.with_via(gateway)
     return target
 
+QUICK_KINDS = ("serial", "mesh")
+
+def target_label(t):
+    """A found target as a line of the selector: kind, address, what it is."""
+    where, what = {"tcp": (f"{t.address}:{t.port}", t.name), "mesh": (t.address, f"{t.description} via {t.via}"),
+                   "serial": (t.address, t.description)}.get(t.kind, (t.address, t.name))
+    return f"{t.kind:<7}{where:<22} {what or ''}".rstrip()
+
+async def choose_target(session, kind, via):
+    """What a scan finds (of that kind, reached through that companion), for the person to choose among."""
+    if session.select is None:
+        raise CmdError("addr is needed: this frontend cannot ask to choose", ERR_USAGE)
+    # a scan of BLE or TCP takes seconds and is made once; the serial ports and the mesh nodes are listed again, at once
+    todo = [k for k in targets.KINDS if kind in (None, k) and (k in QUICK_KINDS or k not in session.scanned_kinds)]
+    results = await asyncio.gather(*(scan(session, kind=k) for k in todo), return_exceptions=True)
+    errors = {k: str(r) for k, r in zip(todo, results) if isinstance(r, CmdError)}   # no bluetooth, say, is no reason not to list the rest
+    if errors:
+        session.emit({"errors": errors})
+    for r in results:
+        if isinstance(r, BaseException) and not isinstance(r, CmdError):
+            raise r
+    found = [t for t in session.scanned if kind in (None, t.kind) and via in (None, t.via)]
+    if not found:
+        raise CmdError("no device found", ERR_CONNECT)
+    found.sort(key=lambda t: targets.KINDS.index(t.kind))
+    target = await session.select("mccli2 device selector", "Choose the device to connect to:", [(t, target_label(t)) for t in found])
+    if target is None:
+        raise CmdError("no choice made", ERR_USAGE)
+    return target
+
 async def attach_companion(session, mc, name):
     """Makes `mc`, just connected, a connection of the session."""
     try:
@@ -114,10 +144,10 @@ async def open_serial(session, address, name, baud, repeater):
     return res
 
 @command(session=True, shorts={"p": "password"}, complete={"addr": connect_targets, "via": via_names, "kind": connect_kinds})
-async def connect(session, addr, name=None, via=None, password=None, repeater=False, baud=DEFAULT_BAUD, kind=None):
+async def connect(session, addr=None, name=None, via=None, password=None, repeater=False, baud=DEFAULT_BAUD, kind=None):
     """Connect to a companion (BLE, TCP or serial), a repeater, room or sensor (serial, or through a companion).
 
-    addr: [ble:|tcp:|serial:|mesh:]address, tcp as host[:port] (port 5000 by default); without the kind, it is told from the last scan, from the address, or from the contacts
+    addr: [ble:|tcp:|serial:|mesh:]address, tcp as host[:port] (port 5000 by default); without the kind, it is told from the last scan, from the address, or from the contacts; without addr, asks to choose among what a scan finds (BLE and TCP are scanned the first time only, scan again to refresh; kind, via, password, repeater and baud narrow the choice)
     name: connection name (default: from the address)
     via: companion connection to reach a repeater, room or sensor through (default: the current one, else the only one that knows the node)
     password: -p; login password of a node reached through a companion
@@ -125,7 +155,11 @@ async def connect(session, addr, name=None, via=None, password=None, repeater=Fa
     baud: serial line speed
     kind: ble, tcp, serial or mesh: only connect to that kind of target (an address that does not tell its kind is taken for one of it); completion lists only that kind
     """
-    target = await resolve_target(session, addr, via, kind)
+    if addr is None:
+        kind = kind or ("mesh" if via or password is not None else "serial" if repeater or baud != DEFAULT_BAUD else None)
+        target = await choose_target(session, kind, via)
+    else:
+        target = await resolve_target(session, addr, via, kind)
     if via is not None and target.kind != "mesh":
         raise CmdError(f"via only applies to a node reached through a companion, not to {target.kind}", ERR_USAGE)
     if (repeater or baud != DEFAULT_BAUD) and target.kind != "serial":
@@ -211,6 +245,7 @@ async def scan(session, timeout=5.0, kind="all"):
             raise r
         else:
             found[k] = r
+    session.scanned_kinds |= set(found)
     session.scanned = [t for t in session.scanned if t.kind not in found] + [t for ts in found.values() for t in ts]   # what was not scanned stays
     res = {"res": {k: {t.name or t.address: describe(t) for t in ts} for k, ts in found.items()}}
     return {**res, "errors": errors} if errors else res

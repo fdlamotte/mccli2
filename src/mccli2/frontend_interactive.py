@@ -2,6 +2,8 @@ import inspect
 import shlex
 
 from prompt_toolkit import PromptSession
+from prompt_toolkit.application import in_terminal
+from prompt_toolkit.shortcuts import radiolist_dialog
 from prompt_toolkit.patch_stdout import patch_stdout
 
 from . import kernel
@@ -96,6 +98,11 @@ def process(sess, line):
     tag = f"{cmd.get('conn','-')}"
     sess.spawn(execute(sess, tag, cmd))
 
+async def select(title, text, values):
+    """Asks to choose among (value, label), as meshcore-cli -S does; None if the person gives up."""
+    async with in_terminal():   # the terminal is lent by the prompt, which is waiting for a line
+        return await radiolist_dialog(title=title, text=text, values=values).run_async()
+
 async def startup(sess, devices):
     """Async startup tasks."""
     if sess.startup_scan:
@@ -108,6 +115,7 @@ async def begin(sess, devices=[]):
     sess.preload_contacts = True
     sess.auto_update_contacts = True
     sess.display_result = display_result
+    sess.select = select
     p_sess = PromptSession(completer=MeshCompleter(sess))
     with patch_stdout():
         sess.spawn(startup(sess, devices))

@@ -96,6 +96,13 @@ def process(sess, line):
     tag = f"{cmd.get('conn','-')}"
     sess.spawn(execute(sess, tag, cmd))
 
+async def startup(sess, devices):
+    """Async startup tasks."""
+    if sess.startup_scan:
+        sess.emit_result(await kernel.run(sess, {"cmd": "scan"}))
+    for d in devices:
+        process(sess, f"connect {d}")
+
 async def begin(sess, devices=[]):
     sess.sync_on_connect = True
     sess.preload_contacts = True
@@ -103,10 +110,7 @@ async def begin(sess, devices=[]):
     sess.display_result = display_result
     p_sess = PromptSession(completer=MeshCompleter(sess))
     with patch_stdout():
-        if sess.startup_scan:
-            sess.emit_result(await kernel.run(sess, {"cmd": "scan"}))
-        for d in devices:
-            process(sess, f"connect {d}")
+        sess.spawn(startup(sess, devices))
 
         while True:
             try:

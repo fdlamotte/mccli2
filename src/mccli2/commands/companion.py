@@ -33,9 +33,10 @@ async def node_discover(mc, session, timeout=5.0):
     """
     tag = random.randint(1, 0xFFFFFFFF)
     source = next(n for n, (c, _) in session.connections.items() if c is mc)
+    emit = session.emitter()   # the callback runs in another task: it must not look for the sink there
     # subscribe BEFORE sending; responses carry the tag as hex of its 4 LE bytes
     sub = mc.subscribe(EventType.DISCOVER_RESPONSE,            # results, emitted as they arrive
-                       lambda ev: session.emit_result({**event_to_dict(ev), "source": source}),
+                       lambda ev: emit({**event_to_dict(ev), "source": source}),
                        {"tag": tag.to_bytes(4, "little").hex()})
     try:
         res = await mc.commands.send_node_discover_req(0xFF, tag=tag)

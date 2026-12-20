@@ -78,7 +78,9 @@ def process(sess, line):
         return cmd
 
     async def execute(sess, tag, cmd):
-        sess.emit_result({**await kernel.run(sess, cmd), "source": tag})
+        res = await kernel.run(sess, cmd)
+        if res is not None:   # None: sent to the sink of the command
+            sess.emit_result({**res, "source": tag})
 
     word = line.split(None, 1)[0]
     name, command = lookup(sess, word)

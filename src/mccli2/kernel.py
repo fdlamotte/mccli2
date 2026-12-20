@@ -1,10 +1,14 @@
 import asyncio
 import contextlib
+import contextvars
+import json
 import sys
 import inspect
 
 from .helpers.errors import *
 from .helpers.json_tools import to_dict
+
+sink = contextvars.ContextVar("sink", default=None)   # where the results of the current task go, if not displayed
 
 COMMANDS = {}
 CONTEXTS = {}   # type of connection -> title in the documentation
@@ -82,8 +86,13 @@ class MeshSession:
     def emit(self, event):
         self.display(event)
 
+    def emitter(self):
+        """emit_result bound to the sink of the calling task: for callbacks, which run in other tasks."""
+        return sink.get() or self.display_result
+
     def emit_result(self, res):
-        self.display_result(res)
+        if res is not None:   # None: already sent to a sink
+            self.emitter()(res)
 
     async def shutdown(self):
         for t in self.tasks:
@@ -94,7 +103,48 @@ class MeshSession:
             except Exception as e:  # the others must still be disconnected
                 print(f"disconnect failed: {e}", file=sys.stderr)
 
+@contextlib.asynccontextmanager
+async def open_sink(out):
+    """Yields write(result) for out = {\"file\": path, \"append\": bool} or {\"pipe\": shell command}, as json."""
+    if "file" in out:
+        with open(out["file"], "a" if out.get("append") else "w") as f:
+            yield lambda res: print(json.dumps(res), file=f)
+        return
+    p = await asyncio.create_subprocess_shell(out["pipe"], stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+    async def relay():   # printed here, not left to the terminal, which the prompt owns
+        async for line in p.stdout:
+            print(line.decode(errors="replace"), end="", flush=True)
+    show = asyncio.create_task(relay())
+    try:
+        yield lambda res: p.stdin.write(json.dumps(res).encode() + b"\n")
+    finally:
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            p.stdin.close()
+        await asyncio.gather(p.wait(), show)
+
+async def run_out(sess, cmds):
+    """A command with "out": its results go to the sink; None is returned, but for an error."""
+    cmds = dict(cmds)
+    out = cmds.pop("out")
+    try:
+        if not isinstance(out, dict) or not ("file" in out or "pipe" in out):
+            raise CmdError('out is {"file": path} or {"pipe": command}', ERR_USAGE)
+        async with open_sink(out) as write:
+            token = sink.set(write)
+            try:
+                res = await run(sess, cmds)
+            finally:
+                sink.reset(token)
+            if error_code(res):
+                return res
+            write(res)
+    except Exception as e:
+        return error_dict(e)
+
 async def run(sess, cmds):
+    if isinstance(cmds, dict) and "out" in cmds:
+        return await run_out(sess, cmds)
+
     async def _run_one(sess, cmds):
         if not isinstance(cmds, dict):
             raise CmdError("Kernel only processes dicts or lists", ERR_USAGE)

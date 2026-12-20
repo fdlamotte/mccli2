@@ -15,18 +15,21 @@ SETTLE = 0.5  # seconds the line is given to settle after opening
 REPLY_WAIT = 3  # seconds to wait for the first line of an answer
 QUIET = 0.3  # seconds of silence that end an answer
 
-
 def scan():
     """The serial ports of this machine, as {short name: {"address", "description"}}."""
     return {p.name: {"address": p.device, "description": p.description}
             for p in serial.tools.list_ports.comports()}
 
+def open_error(port, e):
+    """The CmdError for a port that could not be opened (or did not answer in time)."""
+    if isinstance(e, PermissionError):
+        return CmdError(f"permission denied on {port}: is your user in the dialout group?", ERR_CONNECT)
+    return CmdError(f"cannot open {port}: {str(e) or type(e).__name__}", ERR_CONNECT)
 
 def reply_text(line):
     """What follows the arrow of an answer line, without the space after it."""
     text = line.split("->", 1)[1] if "->" in line else line
     return text[1:] if text.startswith(" ") else text
-
 
 class Reply:
     """The answer to a command that is being collected."""
@@ -34,7 +37,6 @@ class Reply:
     def __init__(self, echo):
         self.echo, self.lines = echo, []
         self.first, self.more = asyncio.Event(), asyncio.Event()
-
 
 class SerialLink:
     """The CLI of a node (cmd), and the lines it prints by itself, emitted as events:
@@ -49,10 +51,8 @@ class SerialLink:
     async def open(cls, port, baud, emit):
         try:
             reader, writer = await serial_asyncio_fast.open_serial_connection(url=port, baudrate=baud)
-        except PermissionError:
-            raise CmdError(f"permission denied on {port}: is your user in the dialout group?", ERR_CONNECT) from None
         except (OSError, serial.SerialException) as e:
-            raise CmdError(f"cannot open {port}: {e}", ERR_CONNECT) from e
+            raise open_error(port, e) from e
         link = cls(port, reader, writer, emit)
         await asyncio.sleep(SETTLE)  # what the line prints while it settles is dropped
         writer.write(b"\r")  # wakes the CLI up

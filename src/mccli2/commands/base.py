@@ -24,10 +24,15 @@ def contact_names(ctx, types=None):
 def connectable_names(ctx):
     return contact_names(ctx, CONNECTABLE)
 
-def serial_ports(ctx):
-    """Serial ports, by short name or by device (connect_serial takes both), as (text, hint)."""
-    ports = scan_serial_ports()   # a local listing, quick enough to be made at each completion
-    return [(n, p["description"]) for n, p in ports.items()] + [(p["address"], n) for n, p in ports.items()]
+def connect_targets(ctx):
+    """What connect completes: what the last scan found, and the serial ports (a local listing,
+    quick enough to be made at each completion), by short name or by device."""
+    ports = scan_serial_ports()
+    return ctx.sess.scanned_devices() + [(n, p["description"]) for n, p in ports.items()] + [(p["address"], n) for n, p in ports.items()]
+
+def companion_names(ctx):
+    """Connections to a companion, the gateways to reach a node through."""
+    return [(n, "companion") for n, (c, _) in ctx.sess.connections.items() if isinstance(c, MeshCore)]
 
 def connection_names(ctx):
     return [(n, type(c).__name__) for n, (c, _) in ctx.sess.connections.items()] + [("/", "no connection")]

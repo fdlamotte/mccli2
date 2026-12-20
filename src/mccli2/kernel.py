@@ -34,7 +34,7 @@ class MeshSession:
         self.current = None
         self.tasks = set()
         self.sync_on_connect = False
-        self.scanned = {}               # last scan: advertised name -> address
+        self.scanned = []               # last scan: the Targets it found
         self.auto_update_contacts = False   # let meshcore refresh the contacts when nodes advertise or their path changes
         self.preload_contacts = False   # load the contacts right after connecting (completion lists them without any I/O)
         self.display = lambda event: print(event)               # events coming from the nodes
@@ -57,8 +57,9 @@ class MeshSession:
         return self.connections[name]
 
     def scanned_devices(self):
-        """Devices of the last scan, by advertised name or by address (connect takes both), as (text, hint)."""
-        return [(n, a) for n, a in self.scanned.items()] + [(a, n) for n, a in self.scanned.items()]
+        """What the last scan found, by name or by address (connect takes both), as (text, hint)."""
+        return [(t.name or t.address, f"{t.kind} {t.address}") for t in self.scanned] + \
+               [(t.address, f"{t.kind} {t.name}") for t in self.scanned if t.name]
 
     def context(self, root=False):
         """Key under which the commands usable now are registered: the type of the current connection, None for the root ones."""

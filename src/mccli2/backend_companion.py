@@ -3,15 +3,24 @@ import asyncio
 from bleak import BleakScanner
 from bleak.exc import BleakError
 from meshcore import MeshCore
+from zeroconf import ServiceStateChange
+from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZeroconf
 from meshcore.events import Event, EventType
 
+import serial
+
+from .backend_serial import open_error
 from .helpers.errors import CmdError
+from .targets import DEFAULT_BAUD, DEFAULT_TCP_PORT
 from .helpers.errors import *
 from .helpers.json_tools import event_to_dict
 
 _ble_lock = asyncio.Lock()
 
-async def connect(device=None):
+MDNS_SERVICE = "_meshcore._tcp.local."   # what a companion with a TCP interface advertises
+MDNS_TIMEOUT = 2.0                       # seconds spent listening for the answers
+
+async def connect_ble(device=None):
     try:
         async with _ble_lock:
             mc = await MeshCore.create_ble(device)  # scans if address is None
@@ -20,6 +29,26 @@ async def connect(device=None):
     except Exception as e:
         raise CmdError(f"Error occured why trying to connect to {device}: {e}", ERR_CONNECT) from e
     return mc
+
+async def connect_tcp(host, port=DEFAULT_TCP_PORT, timeout=10.0):
+    """A companion on its TCP interface."""
+    try:
+        mc = await asyncio.wait_for(MeshCore.create_tcp(host, port), timeout)
+    except asyncio.TimeoutError:   # first: it is an OSError too
+        raise CmdError(f"connection to {host}:{port} timed out", ERR_CONNECT) from None
+    except OSError as e:
+        raise CmdError(f"cannot connect to {host}:{port}: {e}", ERR_CONNECT) from e
+    if mc is None:
+        raise CmdError(f"{host}:{port} does not answer as a companion", ERR_CONNECT)
+    return mc
+
+async def connect_serial(port, baud=DEFAULT_BAUD):
+    """A companion on a serial line. None if the port opens but nothing answers the companion protocol:
+    that is what a repeater, a room or a sensor does (the DTR variants are tried first, so it takes a few seconds)."""
+    try:
+        return await MeshCore.create_serial(port, baud)
+    except (OSError, asyncio.TimeoutError, serial.SerialException) as e:   # the port itself is the problem
+        raise open_error(port, e) from e
 
 async def scan(timeout=5.0):
     """MeshCore devices in range, as {advertised name: address}."""
@@ -30,6 +59,43 @@ async def scan(timeout=5.0):
         raise CmdError(f"scan failed: {e}")
     return {adv.local_name: d.address for d, adv in found.values()
             if adv.local_name and adv.local_name.startswith("MeshCore")}
+
+async def mdns_discover(timeout=MDNS_TIMEOUT):
+    """The companions advertised over mDNS, as [{name, host, port, addresses, firmware}] sorted by name.
+    `name` is the node's own name (its txt record: the instance name is a sanitized one), `host` the mDNS
+    host name or None, `firmware` the version or None."""
+    found, pending = {}, set()
+
+    async def resolve(zc, service_type, instance):
+        info = AsyncServiceInfo(service_type, instance)
+        if not await info.async_request(zc, 2000) or not info.port or not (addresses := info.parsed_addresses()):
+            return
+        props = {k.decode(errors="replace"): v.decode(errors="replace") for k, v in (info.properties or {}).items() if v is not None}
+        found[instance] = {"name": props.get("node-name") or instance.removesuffix("." + service_type),
+                           "host": info.server, "port": info.port, "addresses": addresses,
+                           "firmware": props.get("firmware-version")}
+
+    def on_change(zeroconf, service_type, name, state_change):   # called by zeroconf, not as a coroutine
+        if state_change is ServiceStateChange.Added:
+            task = asyncio.ensure_future(resolve(zeroconf, service_type, name))
+            pending.add(task)
+            task.add_done_callback(pending.discard)
+
+    zc = browser = None
+    try:
+        zc = AsyncZeroconf()
+        browser = AsyncServiceBrowser(zc.zeroconf, MDNS_SERVICE, handlers=[on_change])
+        await asyncio.sleep(timeout)
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+    except OSError as e:   # no network interface to browse
+        raise CmdError(f"mDNS scan failed: {e}") from e
+    finally:
+        if browser is not None:
+            await browser.async_cancel()
+        if zc is not None:
+            await zc.async_close()
+    return sorted(found.values(), key=lambda s: s["name"].lower())
 
 async def sync(mc):
     count = 0

@@ -51,14 +51,9 @@ async def cli(mc, text):
     res = await mc.commands.run_cli_command(text)
     return res
 
-@command(on=MeshCore, session=True, name="connect", shorts={"p":"password"}, complete={"node": connectable_names})
-async def mesh_connect(mc, session, node, name=None, password=None):
-    """Connect to a repeater, room or sensor via the companion.
-
-    node: contact name
-    name: connection name (default: node)
-    password: -p; a login is made if there is no path or a password
-    """
+async def open_mesh(session, gateway, node, name=None, password=None):
+    """Connect to a repeater, room or sensor through the companion connection `gateway` (whose lock the caller holds)."""
+    mc = session.get(gateway)[0]
     await mc.ensure_contacts()
     name = name or node
     if name in session.connections:
@@ -66,7 +61,6 @@ async def mesh_connect(mc, session, node, name=None, password=None):
     contact = mc.get_contact_by_name(node)
     if contact is None:
         raise CmdError(f"unknown contact: {node}")
-    gateway = next(n for n, (c, _) in session.connections.items() if c is mc)
     link = MeshLink(mc, contact, gateway)
     session.add_connection(link, name, lock=session.connections[gateway][1])
     session.current = name
@@ -79,3 +73,14 @@ async def mesh_connect(mc, session, node, name=None, password=None):
         except CmdError as e:
             login_res = {"no_login": f"error: {e}"}
     return {"connected": name, "gateway": link.gateway, "login": login_res}
+
+@command(on=MeshCore, session=True, name="connect", shorts={"p":"password"}, complete={"node": connectable_names})
+async def mesh_connect(mc, session, node, name=None, password=None):
+    """Connect to a repeater, room or sensor via the companion.
+
+    node: contact name
+    name: connection name (default: node)
+    password: -p; a login is made if there is no path or a password
+    """
+    gateway = next(n for n, (c, _) in session.connections.items() if c is mc)
+    return await open_mesh(session, gateway, node, name, password)

@@ -4,20 +4,18 @@
 
 Usable at any time (typed with a leading `/` in the interactive frontend when a connection is current).
 
-### `connect <addr> [name=None]`
+### `connect <addr> [name=None] [via=None] [password=None] [repeater=False] [baud=115200]`
 
-Connect to a companion over BLE.
+Connect to a companion (BLE, TCP or serial), a repeater, room or sensor (serial, or through a companion).
 
-- `addr`: address or name (see scan)
-- `name`: connection name (default: addr)
+- `addr`: [ble:|tcp:|serial:|mesh:]address, tcp as host[:port] (port 5000 by default); without the kind, it is told from the last scan, from the address, or from the contacts
+- `name`: connection name (default: from the address)
+- `via`: companion connection to reach a repeater, room or sensor through (default: the current one)
+- `password`: -p; login password of a node reached through a companion
+- `repeater`: serial line of a repeater, room or sensor: do not try the companion protocol first
+- `baud`: serial line speed
 
-### `connect_serial <port> [name=None] [baud=115200]`
-
-Connect to a repeater, room or sensor on a serial line, through its CLI.
-
-- `port`: serial port, by name or device (see scan_serial)
-- `name`: connection name (default: the port's name)
-- `baud`: line speed
+Short options: `-p` = `--password`
 
 ### `connections`
 
@@ -29,15 +27,12 @@ List commands, or document one.
 
 - `name`: command ("/name" for root)
 
-### `scan [timeout=5.0]`
+### `scan [timeout=5.0] [kind=all]`
 
-Scan for BLE devices.
+Scan for what can be connected: BLE companions, TCP companions (mDNS), serial ports, and the nodes known to the connected companions.
 
-- `timeout`: seconds
-
-### `scan_serial`
-
-List the serial ports.
+- `timeout`: seconds (BLE and mDNS)
+- `kind`: all, ble, tcp, serial or mesh
 
 ### `to <name>`
 

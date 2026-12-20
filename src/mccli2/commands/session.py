@@ -1,51 +1,152 @@
 """Commands of the session itself: connections, scan, help. Available whatever the current connection."""
 import asyncio
-from pathlib import PurePath
+import dataclasses
+import ipaddress
 
-from ..helpers.errors import CmdError, ERR_NO_CONNECTION
+from meshcore import MeshCore
+
+from ..helpers.errors import CmdError, ERR_CONNECT, ERR_DEVICE, ERR_NO_CONNECTION, ERR_USAGE
 from ..helpers import helpdoc
-from .. import backend_companion, backend_serial
+from .. import backend_companion, backend_serial, targets
+from ..backend_mesh import MeshLink
 from ..backend_serial import SerialLink
-from .base import command, connection_names, serial_ports
+from ..targets import DEFAULT_BAUD, Target
+from .base import command, companion_names, connect_targets, connection_names, CONNECTABLE, CONTACT_TYPES
+from .companion import open_mesh
 
-@command(session=True, complete={"addr": lambda ctx: ctx.sess.scanned_devices()})
-async def connect(session, addr, name=None):
-    """Connect to a companion over BLE.
+PORT_RELEASE = 0.5   # seconds a serial port is given to be released after a failed attempt
 
-    addr: address or name (see scan)
-    name: connection name (default: addr)
-    """
-    if name is None:
-        name=str(addr)
-    mc = await backend_companion.connect(addr)
-    if session.preload_contacts:
-        await mc.ensure_contacts()   # the node only sends them when asked, and completion lists them without any I/O
+def default_gateway(session):
+    """The companion connection a node is reached through when none is given: the current one (or the one
+    the current node was reached through), else the only companion there is."""
+    current = session.connections.get(session.current)
+    if current and isinstance(current[0], MeshCore):
+        return session.current
+    if current and isinstance(current[0], MeshLink):
+        return current[0].gateway
+    companions = [n for n, (c, _) in session.connections.items() if isinstance(c, MeshCore)]
+    return companions[0] if len(companions) == 1 else None
 
-    mc.synced = await backend_companion.listen(mc, lambda e: session.emit({**e, "source": name}), fetch_stored=session.sync_on_connect)
+def serial_targets(ports):
+    return [Target("serial", p["address"], name=n, description=p["description"]) for n, p in ports.items()]
+
+async def resolve_target(session, addr, via):
+    """The Target `addr` stands for (see targets.resolve), else a contact of the gateway, else a BLE device."""
+    try:
+        ports = serial_targets(await asyncio.to_thread(backend_serial.scan))
+        target = targets.resolve(addr, session.scanned + ports, via)
+        if target is None and (gateway := default_gateway(session)):
+            mc, lock = session.get(gateway)
+            async with lock:
+                await mc.ensure_contacts()
+            if mc.get_contact_by_name(addr):
+                target = Target("mesh", addr)
+    except ValueError as e:
+        raise CmdError(str(e), ERR_USAGE) from e
+    target = target or Target("ble", addr)
+    if target.kind == "serial":   # `serial:ttyUSB0` too: the short name of a port
+        target = dataclasses.replace(target, address=next((p.address for p in ports if p.name == target.address), target.address))
+    if target.kind == "mesh" and target.via is None:
+        gateway = via or default_gateway(session)
+        if gateway is None:
+            raise CmdError(f"no companion to reach {addr} through: connect one, or give via", ERR_NO_CONNECTION)
+        target = target.with_via(gateway)
+    return target
+
+async def attach_companion(session, mc, name):
+    """Makes `mc`, just connected, a connection of the session."""
+    try:
+        if session.preload_contacts:
+            await mc.ensure_contacts()   # the node only sends them when asked, and completion lists them without any I/O
+        mc.synced = await backend_companion.listen(mc, lambda e: session.emit({**e, "source": name}), fetch_stored=session.sync_on_connect)
+    except BaseException:
+        await mc.disconnect()
+        raise
     session.add_connection(mc, name)
     session.current = name
     mc.auto_update_contacts = session.auto_update_contacts
-    return {"connected": name}
 
-@command(session=True, complete={"port": serial_ports})
-async def connect_serial(session, port, name=None, baud=115200):
-    """Connect to a repeater, room or sensor on a serial line, through its CLI.
+def is_ip(host):
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
 
-    port: serial port, by name or device (see scan_serial)
-    name: connection name (default: the port's name)
-    baud: line speed
-    """
-    ports = await asyncio.to_thread(backend_serial.scan)
-    address = ports[port]["address"] if port in ports else port
-    name = name or PurePath(address).name
-    if name in session.connections:
-        raise CmdError(f"{name} is already connected")
-    if any(isinstance(c, SerialLink) and c.port == address for c, _ in session.connections.values()):
+async def open_tcp(target):
+    """A companion over TCP. A host name that cannot be reached is looked for in mDNS (by node name or host name), as
+    meshcore-cli does; what a scan found already comes from there, and an IP address is not a name."""
+    try:
+        return await backend_companion.connect_tcp(target.address, target.port)
+    except CmdError as first:
+        if target.name is not None or is_ip(target.address):
+            raise
+        try:
+            service = targets.match_mdns(target.address, await backend_companion.mdns_discover())
+        except CmdError:
+            service = None
+        if service is None:
+            raise CmdError(f"{first}; and no {target.address} found with mDNS", ERR_CONNECT) from first
+        return await backend_companion.connect_tcp(service["addresses"][0], service["port"])
+
+async def open_serial(session, address, name, baud, repeater):
+    """A node on a serial line: a companion, else (it does not answer the companion protocol) a repeater, room
+    or sensor driven through its CLI; `repeater` goes straight to the CLI."""
+    if any(address in (getattr(c, "port", None), getattr(c, "serial_port", None)) for c, _ in session.connections.values()):
         raise CmdError(f"{address} is already connected")
+    if not repeater:
+        mc = await backend_companion.connect_serial(address, baud)
+        if mc is not None:
+            mc.serial_port = address
+            await attach_companion(session, mc, name)
+            return {"connected": name, "kind": "serial", "role": "companion", "port": address}
+        await asyncio.sleep(PORT_RELEASE)   # the failed attempt closes the port in the background
     link = await SerialLink.open(address, baud, lambda e: session.emit({**e, "source": name}))
+    res = {"connected": name, "kind": "serial", "role": "repeater", "port": address}
+    if not repeater:   # a line where nothing was heard is not a repeater: say so instead of connecting to silence
+        try:
+            res["version"] = await link.cmd("ver")
+        except CmdError as e:
+            if e.code != ERR_DEVICE:   # (a CLI that does not know `ver` is still a CLI)
+                await link.disconnect()
+                raise CmdError(f"nothing answers on {address}, neither as a companion nor as a repeater (--repeater to connect anyway)", ERR_CONNECT) from None
     session.add_connection(link, name)
     session.current = name
-    return {"connected": name, "port": address}
+    return res
+
+@command(session=True, shorts={"p": "password", "r": "repeater"}, complete={"addr": connect_targets, "via": companion_names})
+async def connect(session, addr, name=None, via=None, password=None, repeater=False, baud=DEFAULT_BAUD):
+    """Connect to a companion (BLE, TCP or serial), a repeater, room or sensor (serial, or through a companion).
+
+    addr: [ble:|tcp:|serial:|mesh:]address, tcp as host[:port] (port 5000 by default); without the kind, it is told from the last scan, from the address, or from the contacts
+    name: connection name (default: from the address)
+    via: companion connection to reach a repeater, room or sensor through (default: the current one)
+    password: -p; login password of a node reached through a companion
+    repeater: serial line of a repeater, room or sensor: do not try the companion protocol first
+    baud: serial line speed
+    """
+    target = await resolve_target(session, addr, via)
+    if via is not None and target.kind != "mesh":
+        raise CmdError(f"via only applies to a node reached through a companion, not to {target.kind}", ERR_USAGE)
+    if (repeater or baud != DEFAULT_BAUD) and target.kind != "serial":
+        raise CmdError(f"repeater and baud only apply to a serial line, not to {target.kind}", ERR_USAGE)
+    if password is not None and target.kind != "mesh":
+        raise CmdError(f"password only applies to a node reached through a companion, not to {target.kind}", ERR_USAGE)
+    name = name or target.default_name()
+    if name in session.connections:
+        raise CmdError(f"{name} is already connected")
+
+    if target.kind == "mesh":
+        mc, lock = session.get(target.via)
+        if not isinstance(mc, MeshCore):
+            raise CmdError(f"{target.via} is not a companion", ERR_USAGE)
+        async with lock:
+            return {"kind": "mesh", **await open_mesh(session, target.via, target.address, name, password)}
+    if target.kind == "serial":
+        return await open_serial(session, target.address, name, baud, repeater)
+    mc = await (open_tcp(target) if target.kind == "tcp" else backend_companion.connect_ble(target.address))
+    await attach_companion(session, mc, name)
+    return {"connected": name, "kind": target.kind}
 
 @command(session=True, everywhere=True, complete={"name": connection_names})
 async def to(session, name):
@@ -63,19 +164,66 @@ async def connections(session):
     """List connections."""
     return {"connections": list(session.connections), "current": session.current}
 
+SCAN_KINDS = ("ble", "tcp", "serial", "mesh")
+
+async def serial_found(session):
+    return serial_targets(await asyncio.to_thread(backend_serial.scan))
+
+async def mesh_found(session):
+    """The repeaters, rooms and sensors the connected companions know."""
+    found = []
+    for gateway, (mc, lock) in list(session.connections.items()):
+        if isinstance(mc, MeshCore):
+            async with lock:
+                await mc.ensure_contacts()
+            found += [Target("mesh", c["adv_name"], name=c["adv_name"], via=gateway, description=CONTACT_TYPES.get(c.get("type"), ""))
+                      for c in mc.contacts.values() if c.get("adv_name") and c.get("type") in CONNECTABLE]
+    return found
+
+async def ble_found(session, timeout):
+    return [Target("ble", a, name=n) for n, a in (await backend_companion.scan(timeout)).items()]
+
+async def tcp_found(session, timeout):
+    """The companions advertised over mDNS, by their first address."""
+    return [Target("tcp", s["addresses"][0], name=s["name"], port=s["port"],
+                   description=" ".join(filter(None, [s["host"], s["firmware"] and f"v{s['firmware']}"])))
+            for s in await backend_companion.mdns_discover(timeout)]
+
 @command(session=True)
-async def scan(session, timeout=5.0):
-    """Scan for BLE devices.
+async def scan(session, timeout=5.0, kind="all"):
+    """Scan for what can be connected: BLE companions, TCP companions (mDNS), serial ports, and the nodes known to the connected companions.
 
-    timeout: seconds
+    timeout: seconds (BLE and mDNS)
+    kind: all, ble, tcp, serial or mesh
     """
-    session.scanned = await backend_companion.scan(timeout)
-    return {"res": session.scanned}
+    if kind != "all" and kind not in SCAN_KINDS:
+        raise CmdError(f"kind is one of all, {', '.join(SCAN_KINDS)}", ERR_USAGE)
+    scanners = {"serial": serial_found, "mesh": mesh_found,
+                "tcp": lambda s: tcp_found(s, timeout), "ble": lambda s: ble_found(s, timeout)}
+    wanted = [k for k in scanners if kind in ("all", k)]
+    # at once: the BLE scan and the mDNS browsing both spend the timeout listening
+    results = await asyncio.gather(*(scanners[k](session) for k in wanted), return_exceptions=True)
+    found, errors = {}, {}
+    for k, r in zip(wanted, results):
+        if isinstance(r, CmdError) and kind == "all":   # a machine without bluetooth still has serial ports
+            errors[k] = str(r)
+        elif isinstance(r, BaseException):
+            raise r
+        else:
+            found[k] = r
+    session.scanned = [t for t in session.scanned if t.kind not in found] + [t for ts in found.values() for t in ts]   # what was not scanned stays
+    res = {"res": {k: {t.name or t.address: describe(t) for t in ts} for k, ts in found.items()}}
+    return {**res, "errors": errors} if errors else res
 
-@command
-async def scan_serial():
-    """List the serial ports."""
-    return {"res": await asyncio.to_thread(backend_serial.scan)}
+def describe(t):
+    """A found target as shown in the result of scan."""
+    if t.kind == "serial":
+        return {"address": t.address, "description": t.description}
+    if t.kind == "tcp":
+        return {"address": f"{t.address}:{t.port}", "description": t.description}
+    if t.kind == "mesh":
+        return {"via": t.via, "type": t.description}
+    return t.address
 
 @command(session=True, everywhere=True, name="help", complete={"name": helpdoc.command_names})
 async def help_command(session, name=None):

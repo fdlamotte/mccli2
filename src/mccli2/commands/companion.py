@@ -1,6 +1,7 @@
 """Commands of a companion (MeshCore)."""
 import asyncio
 import random
+import time, datetime
 
 from meshcore.events import EventType
 from meshcore import MeshCore
@@ -85,3 +86,26 @@ async def mesh_connect(mc, session, node, name=None, password=None):
     """
     gateway = next(n for n, (c, _) in session.connections.items() if c is mc)
     return await open_mesh(session, gateway, node, name, password)
+
+@command(on=MeshCore, shorts={'s': 'sync'})
+async def clock(mc, param=None, sync=False):
+    """ gets time of the node or sync
+
+    param(optional): time value or sync
+    sync: same as passing sync
+    """
+    cur_time = 0
+
+    if sync or param and param == "sync":
+        cur_time = int(time.time())
+    elif param:
+        cur_time = int(param)
+
+    if cur_time > 0:
+        res = await mc.commands.set_time(cur_time)
+    else:
+        res = await mc.commands.get_time()
+        if res and res.type != EventType.ERROR:
+            res.payload["text"] = f'{datetime.datetime.fromtimestamp(res.payload["time"]).strftime("%Y-%m-%d %H:%M:%S")}'
+
+    return res

@@ -1,5 +1,6 @@
 import inspect
 import os
+import re
 import shlex
 
 from prompt_toolkit import PromptSession
@@ -31,48 +32,34 @@ def format_help(res):
 def display_result(res):
     print(format_help(res) if "help" in res and "error" not in res else res)
 
+
 def process(sess, line):
+    # a text (quotes and backslashes kept as typed) or an operator
+    PARTS = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^;&|>"'\\])+|>>|[;&|>]""")
+
     def scan(line):
         """Cuts a line at its unquoted operators; returns (steps, out).
-        steps: lists of the texts of commands (; between steps, & between the commands of a step).
-        out: None, or the sink that the first | > or >> opens (what follows is the command or the file, as typed)."""
-        steps, step, start, quote, out, i = [], [], 0, None, None, 0
-        while i < len(line) and out is None:
-            c = line[i]
-            if quote:
-                if c == quote:
-                    quote = None
-                elif c == "\\" and quote == '"':
-                    i += 1
-            elif c in "'\"":
-                quote = c
-            elif c == "\\":
-                i += 1
-            elif c in ";&|>":
-                step.append(line[start:i].strip())
-                start = i + 1
-                if c in ";|>":
-                    steps.append(step)
-                    step = []
-                if c == "|":
-                    out = {"pipe": line[start:].strip()}
-                elif c == ">":
-                    append = line[start:start + 1] == ">"
-                    names = shlex.split(line[start + append:])
-                    if len(names) != 1:
-                        raise ValueError("> is followed by one file name")
-                    out = {"file": os.path.expanduser(names[0]), "append": append}
-            i += 1
-        if quote:
-            raise ValueError("no closing quotation")
-        if out is None:
-            step.append(line[start:].strip())
-            steps.append(step)
-        if steps and steps[-1][-1] == "":   # a ; or a & ending the line
-            steps[-1].pop()
-        if steps and not steps[-1]:
-            steps.pop()
-        if not steps or any(not c for st in steps for c in st) or (out and "pipe" in out and not out["pipe"]):
+        steps: lists of texts of commands (; between the lists, & between the commands of a list).
+        out: None, or the sink opened by the first | > or >>, what follows it being the shell command or the file name."""
+        parts = PARTS.findall(line)
+        if "".join(parts) != line:   # something was left out: a quote or a backslash with nothing to match it
+            raise ValueError("unclosed quote or trailing backslash")
+        steps, out = [[""]], None
+        for i, t in enumerate(parts):
+            if t in ("|", ">", ">>"):
+                rest = "".join(parts[i + 1:]).strip()
+                names = [rest] if t == "|" else shlex.split(rest)
+                if len(names) != 1 or not names[0]:
+                    raise ValueError(f"{t} is followed by {'a command' if t == '|' else 'one file name'}")
+                out = {"pipe": rest} if t == "|" else {"file": os.path.expanduser(names[0]), "append": t == ">>"}
+                break
+            elif t == ";":
+                steps.append([""])
+            elif t == "&":
+                steps[-1].append("")
+            else:
+                steps[-1][-1] = t.strip()
+        if not all(c for step in steps for c in step):
             raise ValueError("empty command")
         return steps, out
 
@@ -151,10 +138,9 @@ def process(sess, line):
         out = sess.default_out
     if out:
         out = {**out, "source": tag}
-    steps = [step[0] if len(step) == 1 else {"par": step} for step in steps]
-    cmd = steps[0] if len(steps) == 1 else {"seq": steps}
+    cmd = {"seq": [{"par": step} for step in steps]}
     if out:
-        cmd = {**cmd, "out": out}
+        cmd["out"] = out
     sess.spawn(execute(sess, tag, cmd))
 
 async def select(title, text, values):

@@ -1,4 +1,5 @@
 import inspect
+import os
 import shlex
 
 from prompt_toolkit import PromptSession
@@ -31,6 +32,50 @@ def display_result(res):
     print(format_help(res) if "help" in res and "error" not in res else res)
 
 def process(sess, line):
+    def scan(line):
+        """Cuts a line at its unquoted operators; returns (steps, out).
+        steps: lists of the texts of commands (; between steps, & between the commands of a step).
+        out: None, or the sink that the first | > or >> opens (what follows is the command or the file, as typed)."""
+        steps, step, start, quote, out, i = [], [], 0, None, None, 0
+        while i < len(line) and out is None:
+            c = line[i]
+            if quote:
+                if c == quote:
+                    quote = None
+                elif c == "\\" and quote == '"':
+                    i += 1
+            elif c in "'\"":
+                quote = c
+            elif c == "\\":
+                i += 1
+            elif c in ";&|>":
+                step.append(line[start:i].strip())
+                start = i + 1
+                if c in ";|>":
+                    steps.append(step)
+                    step = []
+                if c == "|":
+                    out = {"pipe": line[start:].strip()}
+                elif c == ">":
+                    append = line[start:start + 1] == ">"
+                    names = shlex.split(line[start + append:])
+                    if len(names) != 1:
+                        raise ValueError("> is followed by one file name")
+                    out = {"file": os.path.expanduser(names[0]), "append": append}
+            i += 1
+        if quote:
+            raise ValueError("no closing quotation")
+        if out is None:
+            step.append(line[start:].strip())
+            steps.append(step)
+        if steps and steps[-1][-1] == "":   # a ; or a & ending the line
+            steps[-1].pop()
+        if steps and not steps[-1]:
+            steps.pop()
+        if not steps or any(not c for st in steps for c in st) or (out and "pipe" in out and not out["pipe"]):
+            raise ValueError("empty command")
+        return steps, out
+
     def cast_value(p, val):
         if p and isinstance(p.default, bool):
             return val if isinstance(val, bool) else val.lower() in ("true", "1", "yes", "on")
@@ -81,22 +126,31 @@ def process(sess, line):
         for res in kernel.flat(await kernel.run(sess, cmd)):   # none if sent to the sink of the command
             sess.emit_result({**res, "source": tag})
 
-    word = line.split(None, 1)[0]
-    name, command = lookup(sess, word)
-    if command is not None:
-        try:
-            cmd = parse(name, command, shlex.split(line))
-        except ValueError as e:   # a command of ours, badly written: never sent to the node
-            print(f"bad parameters for {name}: {e}")
-            return
-    else:
-        # not one of ours: the node's CLI may know it, and gets the line as it was typed
+    def parse_text(text):
+        word = text.split(None, 1)[0]
+        name, command = lookup(sess, word)
+        if command is not None:
+            try:
+                return parse(name, command, shlex.split(text))
+            except ValueError as e:   # a command of ours, badly written: never sent to the node
+                raise ValueError(f"bad parameters for {name}: {e}")
+        # not one of ours: the node's CLI may know it, and gets the text as it was typed
         fallback_cmd = None if word[0] == "/" else sess.fallback_cmd()
         if fallback_cmd is None:
-            print(f"bad command: {line}")
-            return
-        cmd = {"cmd":fallback_cmd.name,"args":[line],"conn":sess.current}
-    tag = f"{cmd.get('conn','-')}"
+            raise ValueError(f"bad command: {text}")
+        return {"cmd": fallback_cmd.name, "args": [text], "conn": sess.current}
+
+    try:
+        steps, out = scan(line)
+        steps = [[parse_text(t) for t in step] for step in steps]
+    except ValueError as e:
+        print(e)
+        return
+    tag = f"{steps[0][0].get('conn','-')}"
+    steps = [step[0] if len(step) == 1 else {"par": step} for step in steps]
+    cmd = steps[0] if len(steps) == 1 else {"seq": steps}
+    if out:
+        cmd = {**cmd, "out": out}
     sess.spawn(execute(sess, tag, cmd))
 
 async def select(title, text, values):
@@ -118,7 +172,7 @@ async def begin(sess, devices=[]):
     sess.display_result = display_result
     sess.select = select
     p_sess = PromptSession(completer=MeshCompleter(sess))
-    with patch_stdout():
+    with patch_stdout(raw=True):
         sess.spawn(startup(sess, devices))
 
         while True:

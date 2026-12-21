@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 
 from .. import kernel
 from .errors import CmdError
-from .introspect import user_params, usage, short_options, lookup
-from .line_parser import last_command
+from .introspect import user_params, usage, short_options
+from .line_parser import last_command, split_word
 
 @dataclass
 class Candidate:
@@ -34,6 +34,11 @@ def _candidates(items, text):
                 res.append(Candidate(t, meta))
                 break
     return res
+
+def complete_connection(sess, text=""):
+    """The connections, as the beginning of a path: /node/command."""
+    return [c for c in _candidates(((f"/{n}/", kernel.CONTEXTS.get(type(con), type(con).__name__))
+                                    for n, (con, _) in sess.connections.items()), text) if c.text != text]
 
 def complete_command(sess, text="", root=False):
     on = sess.context(root)
@@ -82,17 +87,27 @@ def candidates(sess, text):
     words, start = parsed
     partial = words[-1]
 
-    if len(words) == 1:                                   # the command
-        slash = "/" if partial.startswith("/") else ""
-        for c in complete_command(sess, partial[len(slash):], root=bool(slash)):
-            yield c, start, slash + c.text
+    root, conn, name = split_word(words[0] if len(words) > 1 else partial)
+    try:
+        scope = sess.at(conn) if conn else sess               # the session as /node/ sees it
+    except CmdError:                                      # no such connection (yet)
+        scope = None
+
+    if len(words) == 1:                                   # the command, or the connection it is addressed to: /node/command
+        if partial.startswith("/"):
+            for c in complete_connection(sess, partial):
+                yield c, start, shlex.quote(c.text)
+        prefix = "/" if root else shlex.quote(f"/{conn}/") if conn else ""
+        for c in complete_command(scope, name, root=root) if scope else ():
+            yield c, start, prefix + c.text
         return
 
     if not words[0]:
         return
-    name, cmd = lookup(sess, words[0])
+    cmd = scope and scope.find_command(name, root)
     if cmd is None:                                       # left to the node's CLI
         return
+    sess = scope                                          # what is completed below is for that connection
     positional = [w for w in words[1:-1] if not (w.startswith("-") and len(w) > 1)]
 
     shorts = short_options(cmd)

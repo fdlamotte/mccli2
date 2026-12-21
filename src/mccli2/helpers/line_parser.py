@@ -74,6 +74,18 @@ def parse_line(line):
         raise ValueError("empty command")
     return [[(line[c[0][1]:c[-1][2]], [t[0] for t in c]) for c in step] for step in steps], out
 
+def split_word(word):
+    """What the first word of a command designates, as (root, conn, name): "name" is a command of the current connection,
+    "/name" a root command, "/node/name" a command of connection `node` (what precedes the last / is the connection)."""
+    if not word.startswith("/"):
+        return False, None, word
+    conn, sep, name = word[1:].rpartition("/")
+    return (False, conn, name) if sep else (True, None, name)
+
+def after_first_word(text):
+    """What follows the first word of a command, as typed."""
+    return text[tokenize(text)[0][0][2]:].strip()
+
 def last_command(line):
     """What completion works on: (words, start) of the command being typed at the end of `line`, `start` being where
     its last word begins (an empty word if the line ends with a space). None once the line has opened a sink."""

@@ -1,7 +1,5 @@
-"""What a registered command tells about itself: parameters, usage, summary, short options; lookup by name."""
+"""What a registered command tells about itself: parameters, usage, summary, short options."""
 import inspect
-
-from .. import kernel
 
 def user_params(cmd):
     return list(inspect.signature(cmd).parameters.values())[bool(cmd.on) + bool(cmd.session):]
@@ -19,9 +17,3 @@ def summary(cmd):
 
 def short_options(cmd):
     return {**{p.name: p.name for p in user_params(cmd) if len(p.name) == 1}, **cmd.shorts}
-
-def lookup(sess, word):
-    """(name, command) of a word typed by the user: "/name" is a root command, else one of the current connection's."""
-    root = word.startswith("/")
-    name = word[1:] if root else word
-    return name, kernel.COMMANDS.get((sess.context(root), name))

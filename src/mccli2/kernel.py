@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import copy
 import contextvars
 import json
 import sys
@@ -63,6 +64,17 @@ class MeshSession:
         if name not in self.connections:
             raise CmdError(f"No connection {name!r}" if name else "No connection", ERR_NO_CONNECTION)
         return self.connections[name]
+
+    def at(self, conn):
+        """The session as seen when connection `conn` is the current one: a view, it shares everything else."""
+        self.get(conn)   # no such connection: CmdError
+        view = copy.copy(self)
+        view.current = conn
+        return view
+
+    def find_command(self, name, root=False):
+        """The command called `name` that the current connection offers, or the root one if `root`; None if there is none."""
+        return COMMANDS.get((self.context(root), name))
 
     def scanned_devices(self, kind=None):
         """What the last scan found (of that kind, if given), as (text, hint, aliases) for connect."""

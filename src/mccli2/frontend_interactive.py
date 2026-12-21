@@ -6,8 +6,8 @@ from prompt_toolkit.shortcuts import radiolist_dialog
 from prompt_toolkit.patch_stdout import patch_stdout
 
 from . import kernel
-from .helpers.introspect import lookup, user_params
-from .helpers.line_parser import parse_line
+from .helpers.introspect import user_params
+from .helpers.line_parser import parse_line, split_word, after_first_word
 from .helpers.mesh_completer import MeshCompleter
 
 def format_help(res):
@@ -71,33 +71,41 @@ def process(sess, line):
             params[p.name] = cast_value(p, a)
         return params
     
-    def parse(name, command, words):
+    def parse_cmd(name, command, words, conn):
         cmd = {"cmd": name}
         args, opts = make_opts(command, words[1:])
         params = make_params(command, args)
         cmd = cmd | params | opts
+        if conn:   # /node/command
+            cmd["conn"] = conn
         return cmd
 
     async def execute(sess, tag, cmd):
         for res in kernel.flat(await kernel.run(sess, cmd)):   # none if sent to the sink of the command
             sess.emit_result({**res, "source": tag})
 
-    def parse_text(text, words):
-        name, command = lookup(sess, words[0])
+    def parse_step(text, words):
+        root, conn, name = split_word(words[0])
+        try:
+            scope = sess.at(conn) if conn else sess   # the session as /node/ sees it
+        except kernel.CmdError as e:
+            raise ValueError(e)
+        command = scope.find_command(name, root)
         if command is not None:
             try:
-                return parse(name, command, words)
+                return parse_cmd(name, command, words, conn)
             except ValueError as e:   # a command of ours, badly written: never sent to the node
                 raise ValueError(f"bad parameters for {name}: {e}")
-        # not one of ours: the node's CLI may know it, and gets the text as it was typed
-        fallback_cmd = None if text.startswith("/") else sess.fallback_cmd()
+        # not one of ours: the node's CLI may know it, and gets the text as it was typed (without the /node/ of the word)
+        fallback_cmd = None if root else scope.fallback_cmd()
         if fallback_cmd is None:
             raise ValueError(f"bad command: {text}")
-        return {"cmd": fallback_cmd.name, "args": [text], "conn": sess.current}
+        sent = f"{name} {after_first_word(text)}".strip() if conn else text
+        return {"cmd": fallback_cmd.name, "args": [sent], "conn": scope.current}
 
     try:
         steps, out = parse_line(line)
-        steps = [[parse_text(*cmd) for cmd in step] for step in steps]
+        steps = [[parse_step(*cmd) for cmd in step] for step in steps]
     except ValueError as e:
         print(e)
         return

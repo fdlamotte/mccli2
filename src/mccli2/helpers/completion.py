@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from .. import kernel
 from .errors import CmdError
 from .introspect import user_params, usage, short_options, lookup
+from .line_parser import last_command
 
 @dataclass
 class Candidate:
@@ -72,39 +73,13 @@ def complete_param(sess, cmd, name, text="", args=(), opts=None):
             return []
     return _candidates(provider(ctx), text)
 
-def split_line(text):
-    words, cur, start, quote, i = [], None, 0, None, 0
-    while i < len(text):
-        c = text[i]
-        if quote:
-            if c == quote:
-                quote = None
-            elif c == "\\" and quote == '"' and text[i+1:i+2] in ('"', "\\"):
-                i += 1
-                cur += text[i]
-            else:
-                cur += c
-        elif c.isspace():
-            if cur is not None:
-                words.append(cur)
-                cur = None
-        else:
-            if cur is None:
-                cur, start = "", i
-            if c in "'\"":
-                quote = c
-            elif c == "\\" and i + 1 < len(text):
-                i += 1
-                cur += text[i]
-            else:
-                cur += c
-        i += 1
-    return (words + [""], len(text)) if cur is None else (words + [cur], start)
-
 def candidates(sess, text):
     """What can be typed at the end of `text`, as (Candidate, start, insert): `start` is where in `text`
     the word being completed begins and `insert` what replaces it. Independent of any UI toolkit."""
-    words, start = split_line(text)
+    parsed = last_command(text)
+    if parsed is None:                                    # in the sink: a shell command, a file name
+        return
+    words, start = parsed
     partial = words[-1]
 
     if len(words) == 1:                                   # the command

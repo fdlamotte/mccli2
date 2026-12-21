@@ -1,7 +1,4 @@
 import inspect
-import os
-import re
-import shlex
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import in_terminal
@@ -10,6 +7,7 @@ from prompt_toolkit.patch_stdout import patch_stdout
 
 from . import kernel
 from .helpers.introspect import lookup, user_params
+from .helpers.line_parser import parse_line
 from .helpers.mesh_completer import MeshCompleter
 
 def format_help(res):
@@ -34,35 +32,6 @@ def display_result(res):
 
 
 def process(sess, line):
-    # a text (quotes and backslashes kept as typed) or an operator
-    PARTS = re.compile(r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^;&|>"'\\])+|>>|[;&|>]""")
-
-    def scan(line):
-        """Cuts a line at its unquoted operators; returns (steps, out).
-        steps: lists of texts of commands (; between the lists, & between the commands of a list).
-        out: None, or the sink opened by the first | > or >>, what follows it being the shell command or the file name."""
-        parts = PARTS.findall(line)
-        if "".join(parts) != line:   # something was left out: a quote or a backslash with nothing to match it
-            raise ValueError("unclosed quote or trailing backslash")
-        steps, out = [[""]], None
-        for i, t in enumerate(parts):
-            if t in ("|", ">", ">>"):
-                rest = "".join(parts[i + 1:]).strip()
-                names = [rest] if t == "|" else shlex.split(rest)
-                if len(names) != 1 or not names[0]:
-                    raise ValueError(f"{t} is followed by {'a command' if t == '|' else 'one file name'}")
-                out = {"pipe": rest} if t == "|" else {"file": os.path.expanduser(names[0]), "append": t == ">>"}
-                break
-            elif t == ";":
-                steps.append([""])
-            elif t == "&":
-                steps[-1].append("")
-            else:
-                steps[-1][-1] = t.strip()
-        if not all(c for step in steps for c in step):
-            raise ValueError("empty command")
-        return steps, out
-
     def cast_value(p, val):
         if p and isinstance(p.default, bool):
             return val if isinstance(val, bool) else val.lower() in ("true", "1", "yes", "on")
@@ -113,23 +82,22 @@ def process(sess, line):
         for res in kernel.flat(await kernel.run(sess, cmd)):   # none if sent to the sink of the command
             sess.emit_result({**res, "source": tag})
 
-    def parse_text(text):
-        word = text.split(None, 1)[0]
-        name, command = lookup(sess, word)
+    def parse_text(text, words):
+        name, command = lookup(sess, words[0])
         if command is not None:
             try:
-                return parse(name, command, shlex.split(text))
+                return parse(name, command, words)
             except ValueError as e:   # a command of ours, badly written: never sent to the node
                 raise ValueError(f"bad parameters for {name}: {e}")
         # not one of ours: the node's CLI may know it, and gets the text as it was typed
-        fallback_cmd = None if word[0] == "/" else sess.fallback_cmd()
+        fallback_cmd = None if text.startswith("/") else sess.fallback_cmd()
         if fallback_cmd is None:
             raise ValueError(f"bad command: {text}")
         return {"cmd": fallback_cmd.name, "args": [text], "conn": sess.current}
 
     try:
-        steps, out = scan(line)
-        steps = [[parse_text(t) for t in step] for step in steps]
+        steps, out = parse_line(line)
+        steps = [[parse_text(*cmd) for cmd in step] for step in steps]
     except ValueError as e:
         print(e)
         return

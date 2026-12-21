@@ -42,6 +42,7 @@ class MeshSession:
         self.scanned_kinds = set()      # the kinds of target a scan has been made of
         self.auto_update_contacts = False   # let meshcore refresh the contacts when nodes advertise or their path changes
         self.select = None              # async (title, text, [(value, label)]) -> the value chosen, None if none: how a frontend that can asks the person to choose
+        self.default_out = None         # sink (see run_out) of the results of the lines typed in the interactive frontend, if they have none
         self.startup_scan = False       # let the frontend scan before it connects the devices asked for at startup
         self.preload_contacts = False   # load the contacts right after connecting (completion lists them without any I/O)
         self.display = lambda event: print(event)               # events coming from the nodes
@@ -145,8 +146,9 @@ async def run_out(sess, cmds):
                 sink.reset(token)
             if error_code(res):
                 return res
+            tag = out.get("source")   # what the frontend would have added to a result it displayed itself
             for r in flat(res):
-                write(r)
+                write({**r, "source": tag} if tag else r)
     except Exception as e:
         return error_dict(e)
 

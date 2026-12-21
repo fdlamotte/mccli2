@@ -270,3 +270,15 @@ async def help_command(session, name=None):
     name: command ("/name" for root)
     """
     return helpdoc.run(session, name)
+
+@command(session=True)
+async def output(session, shell=None):
+    """Show, set or clear the default output of the interactive frontend.
+
+    The results of a line without | > or >> are piped to this shell command, as json, one document per line.
+
+    shell: shell command, quoted (`output "jq -Cc ."`); off to clear; nothing to show the current one
+    """
+    if shell is not None:
+        session.default_out = None if shell == "off" else {"pipe": shell}
+    return {"output": session.default_out["pipe"] if session.default_out else None}

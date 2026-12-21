@@ -147,6 +147,10 @@ def process(sess, line):
         print(e)
         return
     tag = f"{steps[0][0].get('conn','-')}"
+    if out is None and sess.default_out and not any(c["cmd"] == "help" for step in steps for c in step):   # help is formatted by display_result
+        out = sess.default_out
+    if out:
+        out = {**out, "source": tag}
     steps = [step[0] if len(step) == 1 else {"par": step} for step in steps]
     cmd = steps[0] if len(steps) == 1 else {"seq": steps}
     if out:

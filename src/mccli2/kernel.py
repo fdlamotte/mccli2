@@ -158,9 +158,9 @@ async def run_out(sess, cmds):
                 sink.reset(token)
             if error_code(res):
                 return res
-            tag = out.get("source")   # what the frontend would have added to a result it displayed itself
+            tag = out.get("source")   # what the frontend would have added to a result it displayed itself, for those that do not say where they come from (see run)
             for r in flat(res):
-                write({**r, "source": tag} if tag else r)
+                write({**r, "source": r.get("source", tag)} if tag else r)
     except Exception as e:
         return error_dict(e)
 
@@ -183,6 +183,7 @@ async def run(sess, cmds):
         name = params.pop("cmd", None)
         conn = params.pop("conn", None)
         args = params.pop("args", [])
+        params.pop("source", None)   # not a parameter: the label of the result, see run
         if conn == "." or conn is None and not (None, name) in COMMANDS:
         # if no conn is specified, priority to session else current connection
             conn = sess.current
@@ -216,5 +217,7 @@ async def run(sess, cmds):
     try:
         res = to_dict(await _run_one(sess, cmds))
     except Exception as e:
-        return error_dict(e)
+        res = error_dict(e)
+    if isinstance(cmds, dict) and cmds.get("source") is not None:   # where the caller says the result comes from, unless it says so itself
+        res = {**res, "source": res.get("source", cmds["source"])}
     return res

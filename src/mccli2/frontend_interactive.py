@@ -78,11 +78,11 @@ def process(sess, line):
         cmd = cmd | params | opts
         if conn:   # /node/command
             cmd["conn"] = conn
-        return cmd
+        return cmd | {"source": cmd.get("conn") or "-"}   # the result says where it comes from: the connection, "-" for the session's own commands
 
     async def execute(sess, tag, cmd):
         for res in kernel.flat(await kernel.run(sess, cmd)):   # none if sent to the sink of the command
-            sess.emit_result({**res, "source": tag})
+            sess.emit_result({**res, "source": res.get("source", tag)})
 
     def parse_step(text, words):
         root, conn, name = split_word(words[0])
@@ -101,7 +101,7 @@ def process(sess, line):
         if fallback_cmd is None:
             raise ValueError(f"bad command: {text}")
         sent = f"{name} {after_first_word(text)}".strip() if conn else text
-        return {"cmd": fallback_cmd.name, "args": [sent], "conn": scope.current}
+        return {"cmd": fallback_cmd.name, "args": [sent], "conn": scope.current, "source": scope.current}
 
     try:
         steps, out = parse_line(line)
@@ -109,7 +109,7 @@ def process(sess, line):
     except ValueError as e:
         print(e)
         return
-    tag = f"{steps[0][0].get('conn','-')}"
+    tag = steps[0][0]["source"]   # for what comes without one, an error of the sink for instance
     if out is None and sess.default_out and not any(c["cmd"] == "help" for step in steps for c in step):   # help is formatted by display_result
         out = sess.default_out
     if out:

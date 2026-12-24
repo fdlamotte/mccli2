@@ -1,9 +1,10 @@
 """The scan command: what can be connected."""
 import asyncio
 
-from .. import backend_companion, backend_serial, targets
+from .. import backend_companion, backend_serial
 from ..helpers.errors import CmdError, ERR_USAGE
-from ..targets import Target
+from ..helpers import targets
+from ..helpers.targets import Target
 from .base import command
 
 async def serial_found(session):

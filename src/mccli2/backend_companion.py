@@ -12,9 +12,11 @@ import serial
 
 from .backend_serial import open_error
 from .helpers.errors import CmdError
-from .targets import DEFAULT_BAUD, DEFAULT_TCP_PORT
 from .helpers.errors import *
 from .helpers.json_tools import event_to_dict
+
+DEFAULT_TCP_PORT = 5000   # the port of a companion's TCP interface
+DEFAULT_BAUD = 115200
 
 _ble_lock = asyncio.Lock()
 
@@ -124,6 +126,15 @@ async def listen(mc, emit, fetch_stored=False):
     stored = await sync(mc) if fetch_stored else None  # before the automatic fetching, so they do not compete
     await mc.start_auto_message_fetching()
     return stored
+
+def match_mdns(name, services):
+    """The mDNS service (see mdns_discover) that `name` designates: the one with that node name,
+    else the first whose node name or host name contains it; case does not matter. None if there is none."""
+    name = name.lower()
+    for s in services:
+        if name == s["name"].lower():
+            return s
+    return next((s for s in services if name in s["name"].lower() or s["host"] and name in s["host"].lower()), None)
 
 CONNECTABLE = (AdvType.REPEATER.value, AdvType.ROOM.value, AdvType.SENSOR.value)
 CONTACT_TYPES = {1: "client", 2: "repeater", 3: "room", 4: "sensor"}

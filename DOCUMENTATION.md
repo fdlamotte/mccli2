@@ -4,20 +4,16 @@
 
 Usable at any time (typed with a leading `/` in the interactive frontend when a connection is current).
 
-### `connect [addr=None] [name=None] [via=None] [password=None] [repeater=False] [baud=115200] [kind=None] [pin=None]`
+### `connect [addr=None] [name=None] [repeater=False] [baud=115200] [kind=None] [pin=None]`
 
-Connect to a companion (BLE, TCP or serial), a repeater, room or sensor (serial, or through a companion).
+Connect to a companion (BLE, TCP or serial) or to a repeater, room or sensor on a serial line.
 
-- `addr`: [ble:|tcp:|serial:|mesh:]address, tcp as host[:port] (port 5000 by default); without the kind, it is told from the last scan, from the address, or from the contacts; without addr, asks to choose among what a scan finds (BLE and TCP are scanned the first time only, scan again to refresh; kind, via, password, repeater and baud narrow the choice)
+- `addr`: [ble:|tcp:|serial:]address, tcp as host[:port] (port 5000 by default); without the kind, it is told from the last scan or from the address (else it is taken for a BLE device); without addr, asks to choose among what a scan finds (BLE and TCP are scanned the first time only, scan again to refresh; kind, repeater, baud and pin narrow the choice)
 - `name`: connection name (default: from the address)
-- `via`: companion connection to reach a repeater, room or sensor through (default: the current one, else the only one that knows the node)
-- `password`: -p; login password of a node reached through a companion
 - `repeater`: serial line of a repeater, room or sensor: do not try the companion protocol first
 - `baud`: serial line speed
-- `kind`: ble, tcp, serial or mesh: only connect to that kind of target (an address that does not tell its kind is taken for one of it); completion lists only that kind
+- `kind`: ble, tcp or serial: only connect to that kind of target (an address that does not tell its kind is taken for one of it); completion lists only that kind
 - `pin`: BLE pin: pairs with the companion (through the OS) using it
-
-Short options: `-p` = `--password`
 
 ### `connections`
 
@@ -29,12 +25,20 @@ List commands, or document one.
 
 - `name`: command ("/name" for root)
 
+### `output [shell=None]`
+
+Show, set or clear the default output of the interactive frontend.
+
+The results of a line without | > or >> are piped to this shell command, as json, one document per line.
+
+- `shell`: shell command, quoted (`output "jq -Cc ."`); off to clear; nothing to show the current one
+
 ### `scan [timeout=5.0] [kind=all]`
 
-Scan for what can be connected: BLE companions, TCP companions (mDNS), serial ports, and the nodes known to the connected companions.
+Scan for what can be connected: BLE companions, TCP companions (mDNS), serial ports.
 
 - `timeout`: seconds (BLE and mDNS)
-- `kind`: all, ble, tcp, serial or mesh
+- `kind`: all, ble, tcp, serial
 
 ### `to <name>`
 
@@ -47,6 +51,15 @@ Usable when the current connection is a MeshCore.
 ### `cli <text>`
 
 Run a line in the companion's CLI (used for unknown commands).
+
+### `clock [param=None] [sync=False]`
+
+gets time of the node or sync
+
+param(optional): time value or sync
+- `sync`: same as passing sync
+
+Short options: `-s` = `--sync`
 
 ### `connect <node> [name=None] [password=None]`
 

@@ -1,4 +1,5 @@
 import inspect
+import shlex
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import in_terminal
@@ -129,7 +130,7 @@ async def startup(sess, devices):
     if sess.startup_scan:
         sess.emit_result(await kernel.run(sess, {"cmd": "scan"}))
     for d in devices:
-        process(sess, f"connect {d}")
+        process(sess, f"/connect {shlex.quote(d)}")   # a device name may hold spaces or operators
 
 async def begin(sess, devices=[]):
     sess.sync_on_connect = True

@@ -1,14 +1,13 @@
 """Where to connect: the kinds of targets, how they are written, and how a typed word becomes one.
 
-A target is written `kind:address` (`ble:`, `tcp:`, `serial:`, `mesh:`), or without the kind when
+A target is written `kind:address` (`ble:`, `tcp:`, `serial:`), or without the kind when
 it can be told from the address or from the last scan.
 """
-import dataclasses
 import re
 from dataclasses import dataclass
 from pathlib import PurePath
 
-KINDS = ("ble", "tcp", "serial", "mesh")
+KINDS = ("ble", "tcp", "serial")
 DEFAULT_TCP_PORT = 5000   # the port of a companion's TCP interface
 DEFAULT_BAUD = 115200
 
@@ -22,10 +21,9 @@ _HOST_PORT = re.compile(r"[^\s:/\[\]]+:\d{1,5}")
 @dataclass(frozen=True)
 class Target:
     kind: str
-    address: str              # BLE address or name, host, serial device, contact name
+    address: str              # BLE address or name, host, serial device
     name: str = None          # what a scan calls it
     port: int = None          # tcp
-    via: str = None           # mesh: name of the companion connection the node is reached through
     description: str = ""
 
     def default_name(self):
@@ -35,9 +33,6 @@ class Target:
         if self.kind == "serial":
             return PurePath(self.address).name
         return self.name or self.address
-
-    def with_via(self, via):
-        return dataclasses.replace(self, via=via)
 
 
 def split_host_port(text):
@@ -103,8 +98,8 @@ def of_kind(text, kind):
     return Target(kind, text)
 
 
-def resolve(text, known=(), via=None, kind=None):
-    """The target `text` stands for, or None if nothing tells (the caller then tries the contacts, then BLE).
+def resolve(text, known=(), kind=None):
+    """The target `text` stands for, or None if nothing tells (the caller then tries BLE).
 
     Raises ValueError for an address that is written badly, or of another kind than the one asked."""
     if kind is not None and kind not in KINDS:
@@ -117,8 +112,6 @@ def resolve(text, known=(), via=None, kind=None):
 
     if (t := explicit(text)) is not None:
         return checked(t)
-    if via is not None:
-        return checked(Target("mesh", text, via=via))
     for t in known:
         if kind in (None, t.kind) and text in (t.name, t.address):
             return t

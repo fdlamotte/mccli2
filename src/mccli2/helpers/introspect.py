@@ -2,7 +2,9 @@
 import inspect
 
 def user_params(cmd):
-    return list(inspect.signature(cmd).parameters.values())[bool(cmd.on) + bool(cmd.session):]
+    """The parameters a person fills, by position or option (keyword-only ones are not among them)."""
+    params = list(inspect.signature(cmd).parameters.values())[bool(cmd.on) + bool(cmd.session):]
+    return [p for p in params if p.kind != p.KEYWORD_ONLY]
 
 def usage(cmd):
     parts = [cmd.name]

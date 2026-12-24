@@ -134,7 +134,7 @@ def candidates(sess, text):
             for c in complete_param(sess, cmd, name, partial[2:], positional, opts):
                 yield c, start + 2, shlex.quote(c.text)
     else:                                                 # a positional argument
-        params = user_params(cmd)
+        params = [p for p in user_params(cmd) if p.name not in opts]
         if len(positional) < len(params):
             for c in complete_param(sess, cmd, params[len(positional)].name, partial, positional, opts):
                 yield c, start, shlex.quote(c.text)

@@ -63,19 +63,25 @@ def process(sess, line):
 
         return pos_args, opts
 
-    def make_params(cmd, args):
+    def make_params(cmd, args, opts):
         params = {}
         if cmd.on:
             params["conn"] = sess.current
 
-        for p, a in zip(user_params(cmd), args):
-            params[p.name] = cast_value(p, a)
+        remain = list(args)
+        for p in user_params(cmd):   # each word goes to the next parameter no option has filled
+            if remain and p.name not in opts:
+                params[p.name] = cast_value(p, remain.pop(0))
+        if remain:   # for the command that asks for them, with a keyword-only `remain` parameter
+            if "remain" not in inspect.signature(cmd).parameters:
+                raise ValueError(f"unexpected arguments: {' '.join(remain)}")
+            params["remain"] = remain
         return params
     
     def parse_cmd(name, command, words, conn):
         cmd = {"cmd": name}
         args, opts = make_opts(command, words[1:])
-        params = make_params(command, args)
+        params = make_params(command, args, opts)
         cmd = cmd | params | opts
         if conn:   # /node/command
             cmd["conn"] = conn

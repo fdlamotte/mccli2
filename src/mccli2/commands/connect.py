@@ -4,9 +4,11 @@ import dataclasses
 import ipaddress
 
 from ..helpers.errors import CmdError, ERR_CONNECT, ERR_DEVICE, ERR_USAGE
-from .. import backend_companion, backend_serial, targets
+from .. import backend_companion, backend_serial
 from ..backend_serial import SerialLink
-from ..targets import DEFAULT_BAUD, Target
+from ..backend_companion import DEFAULT_BAUD
+from ..helpers import targets
+from ..helpers.targets import Target
 from .base import command
 from .discovery import scan, serial_found
 
@@ -81,7 +83,7 @@ async def open_tcp(target):
         if target.name is not None or is_ip(target.address):
             raise
         try:
-            service = targets.match_mdns(target.address, await backend_companion.mdns_discover())
+            service = backend_companion.match_mdns(target.address, await backend_companion.mdns_discover())
         except CmdError:
             service = None
         if service is None:

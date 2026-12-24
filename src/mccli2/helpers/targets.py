@@ -7,9 +7,9 @@ import re
 from dataclasses import dataclass
 from pathlib import PurePath
 
+from ..backend_companion import DEFAULT_TCP_PORT
+
 KINDS = ("ble", "tcp", "serial")
-DEFAULT_TCP_PORT = 5000   # the port of a companion's TCP interface
-DEFAULT_BAUD = 115200
 
 _MAC = re.compile(r"[0-9a-f]{2}([:-][0-9a-f]{2}){5}", re.I)
 _UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)   # a BLE address on macOS
@@ -78,16 +78,6 @@ def guess(text):
         host, port = split_host_port(text)
         return Target("tcp", host, port=port)
     return None
-
-
-def match_mdns(name, services):
-    """The mDNS service (see backend_companion.mdns_discover) that `name` designates: the one with that node name,
-    else the first whose node name or host name contains it; case does not matter. None if there is none."""
-    name = name.lower()
-    for s in services:
-        if name == s["name"].lower():
-            return s
-    return next((s for s in services if name in s["name"].lower() or s["host"] and name in s["host"].lower()), None)
 
 
 def of_kind(text, kind):

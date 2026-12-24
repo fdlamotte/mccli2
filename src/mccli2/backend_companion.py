@@ -2,6 +2,7 @@ import asyncio
 
 from bleak import BleakScanner
 from bleak.exc import BleakError
+from meshcore.packets import AdvType
 from meshcore import MeshCore
 from zeroconf import ServiceStateChange
 from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZeroconf
@@ -123,3 +124,15 @@ async def listen(mc, emit, fetch_stored=False):
     stored = await sync(mc) if fetch_stored else None  # before the automatic fetching, so they do not compete
     await mc.start_auto_message_fetching()
     return stored
+
+CONNECTABLE = (AdvType.REPEATER.value, AdvType.ROOM.value, AdvType.SENSOR.value)
+CONTACT_TYPES = {1: "client", 2: "repeater", 3: "room", 4: "sensor"}
+
+def contacts_of(mc, types=None):
+    """The contacts of a companion (no I/O: the ones it has loaded), as (name, kind of node)."""
+    return [(c["adv_name"], CONTACT_TYPES.get(c.get("type"), "")) for c in mc.contacts.values()
+            if c.get("adv_name") and (types is None or c.get("type") in types)]
+
+def connectables_of(mc):
+    """The contacts a companion can connect to: repeaters, rooms and sensors."""
+    return contacts_of(mc, CONNECTABLE)

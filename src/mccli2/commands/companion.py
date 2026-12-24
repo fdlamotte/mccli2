@@ -9,7 +9,8 @@ from meshcore import MeshCore
 from ..helpers.errors import CmdError
 from ..backend_mesh import MeshLink
 from ..helpers.json_tools import event_to_dict
-from .base import command, connectable_names
+from ..backend_companion import connectables_of
+from .base import command
 from .node import login
 
 @command(on=MeshCore)
@@ -76,7 +77,10 @@ async def open_mesh(session, gateway, node, name=None, password=None):
             login_res = {"no_login": f"error: {e}"}
     return {"connected": name, "gateway": link.gateway, "login": login_res}
 
-@command(on=MeshCore, session=True, name="connect", shorts={"p":"password"}, complete={"node": connectable_names})
+def complete_connectable(ctx):
+    return connectables_of(ctx.target)
+
+@command(on=MeshCore, session=True, name="connect", shorts={"p":"password"}, complete={"node": complete_connectable})
 async def mesh_connect(mc, session, node, name=None, password=None):
     """Connect to a repeater, room or sensor via the companion.
 
@@ -96,7 +100,7 @@ async def clock(mc, param=None, sync=False):
     """
     cur_time = 0
 
-    if sync or param and param == "sync":
+    if sync or param == "sync":
         cur_time = int(time.time())
     elif param:
         cur_time = int(param)

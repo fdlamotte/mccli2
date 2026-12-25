@@ -23,6 +23,7 @@ dependencies = [ "meshcore >= 2.3.24",
 				 "pyserial >= 3.5",
 				 "pyserial-asyncio-fast",
 				 "zeroconf >= 0.131",
+				 "jq >= 1.10",
 			   ]
 
 [project.urls]

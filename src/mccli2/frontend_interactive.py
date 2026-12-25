@@ -10,27 +10,7 @@ from . import kernel
 from .helpers.introspect import user_params
 from .helpers.line_parser import parse_line, split_word, after_first_word
 from .helpers.mesh_completer import MeshCompleter
-
-def format_help(res):
-    """Text of the result of the help command."""
-    def name(c):
-        return ("/" if c["root"] else "") + c["name"]
-
-    if res["help"] is None:
-        commands = res["commands"]
-        width = max((len(name(c)) for c in commands), default=0)
-        lines = [f"{name(c):<{width}}  {c['summary']}".rstrip() for c in commands]
-        return "\n".join(lines + ["", "help <command> for the usage of a command"])
-    lines = [("/" if res["root"] else "") + res["usage"]]
-    if res["doc"]:
-        lines += ["", res["doc"]]
-    if res["shorts"]:
-        lines += ["", "short options: " + ", ".join(f"-{s} = --{n}" for s, n in res["shorts"].items())]
-    return "\n".join(lines)
-
-def display_result(res):
-    print(format_help(res) if "help" in res and "error" not in res else res)
-
+from .helpers import output_formatter
 
 def process(sess, line):
     def cast_value(p, val):
@@ -142,7 +122,7 @@ async def begin(sess, devices=[]):
     sess.sync_on_connect = True
     sess.preload_contacts = True
     sess.auto_update_contacts = True
-    sess.display_result = display_result
+    sess.display_result = output_formatter.display_result
     sess.select = select
     p_sess = PromptSession(completer=MeshCompleter(sess))
     with patch_stdout(raw=True):

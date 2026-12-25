@@ -216,6 +216,7 @@ async def run(sess, cmds):
 
     try:
         res = to_dict(await _run_one(sess, cmds))
+        res["req"] = cmds
     except Exception as e:
         res = error_dict(e)
     if isinstance(cmds, dict) and cmds.get("source") is not None:   # where the caller says the result comes from, unless it says so itself

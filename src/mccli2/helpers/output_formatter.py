@@ -1,4 +1,3 @@
-
 import jq, json
 
 def format_help(res):
@@ -18,14 +17,19 @@ def format_help(res):
         lines += ["", "short options: " + ", ".join(f"-{s} = --{n}" for s, n in res["shorts"].items())]
     return "\n".join(lines)
 
+PRELUDE = 'def src: "[\\(.source)] "; '
+
 FORMATTERS = {
     "help": format_help,                        # already exists
-    "scan": '.res | to_entries[] | "\\(.key): \\(.value | keys | join(", "))"',
+    "scan": 'src + .res | to_entries[] | "\\(.key): \\(.value | keys | join(", "))"',
+    "connect": 'src + "connected to \\(.connected)"'
+           ' + if .gateway then " via \\(.gateway)" else "" end'
+           ' + if .login.no_login then " (no login: \\(.login.no_login))" else "" end',
 }
 
 def jq_formatter(script):
     """Renvoie une fonction res -> str à partir d'un script jq."""
-    program = jq.compile(script)   # ValueError si le script est invalide
+    program = jq.compile(PRELUDE + script)   # ValueError si le script est invalide
 
     def fmt(res):
         return "\n".join(

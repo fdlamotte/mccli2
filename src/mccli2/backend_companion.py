@@ -1,4 +1,5 @@
 import asyncio
+import string
 
 from bleak import BleakScanner
 from bleak.exc import BleakError
@@ -147,3 +148,21 @@ def contacts_of(mc, types=None):
 def connectables_of(mc):
     """The contacts a companion can connect to: repeaters, rooms and sensors."""
     return contacts_of(mc, CONNECTABLE)
+
+async def resolve_contact(mc, node, key_size=None):
+    def find():
+        return mc.get_contact_by_name(node) or mc.get_contact_by_key_prefix(node)
+
+    def is_key(node, size):
+        return len(node) >= 2 * size and len(node) % 2 == 0 and all(c in string.hexdigits for c in node)
+
+    contact = find()
+    if contact:
+        return contact
+    if key_size and is_key(node, key_size):
+        return node
+    await mc.ensure_contacts()
+    contact = find()
+    if contact is None:
+        raise CmdError(f"unknown contact: {node}")
+    return contact

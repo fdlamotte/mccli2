@@ -38,7 +38,7 @@ FORMATTERS = {
     "error": '"error: \\(.error)"',
     "connect.error": '"could not connect: \\(.error)"',
     "CONTACT_MSG_RECV": r'src + (.name // .pubkey_prefix | clean | cyan) + ": " + (.text | clean)',
-    "CHANNEL_MSG_RECV": r'src + ("#\(.channel_idx)" | yellow) + " " + (.text | clean)',
+    "CHANNEL_MSG_RECV": r'src + (.channel_name // "#\(.channel_idx)" | clean | yellow) + " " + (.text | clean)',
 }
 
 def jq_formatter(script):

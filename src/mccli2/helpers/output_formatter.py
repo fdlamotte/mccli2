@@ -20,8 +20,8 @@ def format_help(res):
 PRELUDE = 'def src: "[\\(.source)] "; '
 
 FORMATTERS = {
-    "help": format_help,                        # already exists
-    "scan": 'src + .res | to_entries[] | "\\(.key): \\(.value | keys | join(", "))"',
+    "help": format_help,
+    "scan": 'src + ([.res | to_entries[] | "\\(.key): \\(.value | keys | join(", "))"] | join("\\n"))',
     "connect": 'src + "connected to \\(.connected)"'
            ' + if .gateway then " via \\(.gateway)" else "" end'
            ' + if .login.no_login then " (no login: \\(.login.no_login))" else "" end',

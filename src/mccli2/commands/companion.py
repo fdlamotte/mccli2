@@ -106,3 +106,50 @@ async def clock(mc, param=None, sync=False):
             res.payload["text"] = f'{datetime.datetime.fromtimestamp(res.payload["time"]).strftime("%Y-%m-%d %H:%M:%S")}'
 
     return res
+
+async def get_channels(mc):
+    if hasattr(mc, 'channels'):
+        return mc.channels
+
+    ch = 0
+    mc.channels = []
+    while True:
+        res = await mc.commands.get_channel(ch)
+        if res.type == EventType.ERROR:
+            break
+        info = res.payload
+        info["channel_secret"] = info["channel_secret"].hex()
+        mc.channels.append(info)
+        ch = ch + 1
+    return mc.channels
+
+async def get_channel_by_name (mc, name):
+    if not hasattr(mc, 'channels') :
+        await get_channels(mc)
+
+    for c in mc.channels:
+        if c['channel_name'] == name:
+            return c
+
+    raise CmdError(f"Channel {name} not found")
+
+@command(on=MeshCore)
+async def channels(mc):
+    """ Get channels from companion """
+    return await get_channels(mc)
+
+@command(on=MeshCore)
+async def chan(mc, chan="0", text=""):
+    """ 
+    Send a message through a channel
+
+    chan: channel number or name
+    text: text to send
+    """
+    if chan.isnumeric():
+        nb = int(chan)
+    else:
+        c = await get_channel_by_name(mc, chan)
+        nb = c['channel_idx']
+
+    return await mc.commands.send_chan_msg(nb, text)

@@ -10,6 +10,7 @@ from ..helpers.errors import CmdError
 from ..backend_mesh import MeshLink
 from ..helpers.json_tools import event_to_dict
 from ..backend_companion import connectables_of, resolve_contact
+from ..backend_companion import get_channels, get_channel_by_name, channels_of
 from .base import command
 from .node import login
 
@@ -104,38 +105,12 @@ async def clock(mc, param=None, sync=False):
 
     return res
 
-async def get_channels(mc):
-    if hasattr(mc, 'channels'):
-        return mc.channels
-
-    ch = 0
-    mc.channels = []
-    while True:
-        res = await mc.commands.get_channel(ch)
-        if res.type == EventType.ERROR:
-            break
-        info = res.payload
-        info["channel_secret"] = info["channel_secret"].hex()
-        mc.channels.append(info)
-        ch = ch + 1
-    return mc.channels
-
-async def get_channel_by_name (mc, name):
-    if not hasattr(mc, 'channels') :
-        await get_channels(mc)
-
-    for c in mc.channels:
-        if c['channel_name'] == name:
-            return c
-
-    raise CmdError(f"Channel {name} not found")
-
 @command(on=MeshCore)
 async def channels(mc):
     """ Get channels from companion """
     return await get_channels(mc)
 
-@command(on=MeshCore)
+@command(on=MeshCore, complete={"chan": lambda ctx: channels_of(ctx.target)})
 async def chan(mc, chan="0", text=""):
     """ 
     Send a message through a channel

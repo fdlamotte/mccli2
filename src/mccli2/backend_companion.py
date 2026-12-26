@@ -120,6 +120,13 @@ async def listen(mc, emit, fetch_stored=False):
         contact = mc.get_contact_by_key_prefix(payload.get("pubkey_prefix"))
         if contact:
             payload["name"] = contact["adv_name"]
+        if ev.type == EventType.CHANNEL_MSG_RECV:
+            try:
+                for c in await get_channels(mc):   # read from the radio the first time only
+                    if c["channel_idx"] == payload.get("channel_idx") and c["channel_name"]:
+                        payload["channel_name"] = c["channel_name"]
+            except Exception:
+                pass   # show the message with its number rather than lose it
         emit(event_to_dict(Event(ev.type, payload, ev.attributes)))
 
     for t in (EventType.CONTACT_MSG_RECV, EventType.CHANNEL_MSG_RECV):
@@ -149,6 +156,11 @@ def connectables_of(mc):
     """The contacts a companion can connect to: repeaters, rooms and sensors."""
     return contacts_of(mc, CONNECTABLE)
 
+def channels_of(mc):
+    """The named channels of a companion (no I/O), as (name, number)."""
+    return [(c["channel_name"], f"channel {c['channel_idx']}")
+            for c in getattr(mc, "channels", []) if c["channel_name"]]
+
 async def resolve_contact(mc, node, key_size=None):
     def find():
         return mc.get_contact_by_name(node) or mc.get_contact_by_key_prefix(node)
@@ -166,3 +178,29 @@ async def resolve_contact(mc, node, key_size=None):
     if contact is None:
         raise CmdError(f"unknown contact: {node}")
     return contact
+
+async def get_channels(mc):
+    if hasattr(mc, 'channels'):
+        return mc.channels
+
+    ch = 0
+    mc.channels = []
+    while True:
+        res = await mc.commands.get_channel(ch)
+        if res.type == EventType.ERROR:
+            break
+        info = res.payload
+        info["channel_secret"] = info["channel_secret"].hex()
+        mc.channels.append(info)
+        ch = ch + 1
+    return mc.channels
+
+async def get_channel_by_name (mc, name):
+    if not hasattr(mc, 'channels') :
+        await get_channels(mc)
+
+    for c in mc.channels:
+        if c['channel_name'] == name:
+            return c
+
+    raise CmdError(f"Channel {name} not found")

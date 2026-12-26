@@ -9,7 +9,7 @@ from meshcore import MeshCore
 from ..helpers.errors import CmdError
 from ..backend_mesh import MeshLink
 from ..helpers.json_tools import event_to_dict
-from ..backend_companion import connectables_of
+from ..backend_companion import connectables_of, resolve_contact
 from .base import command
 from .node import login
 
@@ -64,13 +64,10 @@ async def mesh_connect(mc, session, node, name=None, password=None):
     password: -p; a login is made if there is no path or a password
     """
     gateway = next(n for n, (c, _) in session.connections.items() if c is mc)
-    await mc.ensure_contacts()
-    name = name or node
+    contact = await resolve_contact(mc, node)
+    name = name or contact["adv_name"]
     if name in session.connections:
         raise CmdError(f"{name} is already connected")
-    contact = mc.get_contact_by_name(node)
-    if contact is None:
-        raise CmdError(f"unknown contact: {node}")
     link = MeshLink(mc, contact, gateway)
     session.add_connection(link, name, lock=session.connections[gateway][1])
     session.current = name

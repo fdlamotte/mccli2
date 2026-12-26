@@ -6,6 +6,7 @@ from meshcore import MeshCore
 
 from ..helpers.errors import CmdError
 from ..backend_companion import contacts_of
+from ..backend_companion import resolve_contact
 from ..backend_mesh import MeshLink
 from ..backend_serial import SerialLink
 from .. import kernel
@@ -14,7 +15,7 @@ kernel.add_context(MeshCore, "Companion")
 kernel.add_context(MeshLink, "Repeater, room and sensor")
 kernel.add_context(SerialLink, "Serial repeater, room and sensor")
 
-def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}, fallback=False, applyToContacts=False, complete=None):
+def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}, fallback=False, applyToContacts=False, key_size=None, complete=None):
     """ Decorator to register a comand """
     def register(fn):
         if applyToContacts:
@@ -32,10 +33,7 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
 
             @functools.wraps(fn)
             async def on_mc(mc, node, *args, **kwargs):
-                await mc.ensure_contacts()
-                contact = mc.get_contact_by_name(node)
-                if contact is None:
-                    raise CmdError(f"Unknown contact {node}")
+                contact = await resolve_contact(mc, node, key_size)
                 return await fn(mc, contact, *args, **kwargs)
             on_mc.__signature__ = sig.replace(parameters=[inspect.Parameter("mc", inspect.Parameter.POSITIONAL_OR_KEYWORD), inspect.Parameter("node", inspect.Parameter.POSITIONAL_OR_KEYWORD)] + extra)
             kernel.register(on_mc, name=cmd_name, on=MeshCore, session=session, shorts=shorts, fallback=fallback,

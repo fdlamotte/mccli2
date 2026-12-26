@@ -1,7 +1,7 @@
 """Commands on a contact: on a companion (given the contact's name) or on a node connection (the node itself)."""
 from .base import command
 
-@command(applyToContacts=True)
+@command(applyToContacts=True, key_size=6)
 async def msg(mc, contact, text):
     """Send a message.
 
@@ -10,7 +10,7 @@ async def msg(mc, contact, text):
     """
     return await mc.commands.send_msg(contact, text)
 
-@command(applyToContacts=True)
+@command(applyToContacts=True, key_size=32)
 async def reset_path(mc, contact):
     """Reset the path to a contact."""
     return await mc.commands.reset_path(contact)

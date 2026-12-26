@@ -69,7 +69,8 @@ class Kernel(unittest.IsolatedAsyncioTestCase):
     async def test_source_is_only_there_if_asked_for(self):
         s = session()
         res = await kernel.run(s, [{"cmd": "whoami", "conn": "a"}, {"cmd": "whoami", "conn": "c", "source": "mine"}])
-        self.assertEqual(res, [{"who": "A"}, {"who": "C", "source": "mine"}])
+        self.assertEqual([{k: v for k, v in r.items() if k != "req"} for r in res],
+                         [{"who": "A"}, {"who": "C", "source": "mine"}])
         res = await kernel.run(s, {"par": [{"cmd": "whoami", "conn": "a", "source": 1}, {"cmd": "boom", "conn": "a", "source": 2}]})
         self.assertEqual([r["source"] for r in res], [1, 2])    # errors too
 

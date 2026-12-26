@@ -134,3 +134,13 @@ async def advert(mc, flood=False):
     flood: flood advert
     """
     return await mc.commands.send_advert(flood)
+
+@command(on=MeshCore, shorts={"u":"force_unscoped"})
+async def scope(mc, scope=None, force_unscoped=False):
+    """
+    Sets scope
+    
+    scope: scope name, 0 or nothing resets and * forces unscope msgs
+    force_unscoped: same as *
+    """
+    return await mc.commands.set_flood_scope(scope, force_unscoped)

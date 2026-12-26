@@ -33,6 +33,8 @@ FORMATTERS = {
     "connect": (r'src + "connected to \(.connected | clean)"'
         r' + if .gateway then " via \(.gateway | clean)" else "" end'
         r' + if .login.no_login then " (no login: \(.login.no_login | clean))" else "" end'),
+    "cmd": r'src + (.text)',
+    "cli": r'src + (.text)',
     "error": '"error: \\(.error)"',
     "connect.error": '"could not connect: \\(.error)"',
     "CONTACT_MSG_RECV": r'src + (.name // .pubkey_prefix | clean | cyan) + ": " + (.text | clean)',

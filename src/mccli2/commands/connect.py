@@ -58,7 +58,8 @@ async def attach_companion(session, mc, name):
     """Makes `mc`, just connected, a connection of the session."""
     try:
         if session.preload_contacts:
-            await mc.ensure_contacts()   # the node only sends them when asked, and completion lists them without any I/O
+            await mc.ensure_contacts()
+            await backend_companion.get_channels(mc)
         mc.synced = await backend_companion.listen(mc, lambda e: session.emit({**e, "source": name}), fetch_stored=session.sync_on_connect)
     except BaseException:
         await mc.disconnect()

@@ -182,18 +182,15 @@ async def resolve_contact(mc, node, key_size=None):
 async def get_channels(mc):
     if hasattr(mc, 'channels'):
         return mc.channels
-
-    ch = 0
-    mc.channels = []
+    channels = []
     while True:
-        res = await mc.commands.get_channel(ch)
+        res = await mc.commands.get_channel(len(channels))
         if res.type == EventType.ERROR:
             break
         info = res.payload
         info["channel_secret"] = info["channel_secret"].hex()
-        mc.channels.append(info)
-        ch = ch + 1
-    return mc.channels
+        channels.append(info)
+    mc.channels = channels
 
 async def get_channel_by_name (mc, name):
     if not hasattr(mc, 'channels') :

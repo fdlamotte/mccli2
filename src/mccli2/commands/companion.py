@@ -125,3 +125,12 @@ async def chan(mc, chan="0", text=""):
         nb = c['channel_idx']
 
     return await mc.commands.send_chan_msg(nb, text)
+
+@command(on=MeshCore, shorts={"f":"flood"})
+async def advert(mc, flood=False):
+    """
+    Send an advert
+    
+    flood: flood advert
+    """
+    return await mc.commands.send_advert(flood)

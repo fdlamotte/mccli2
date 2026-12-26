@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from mccli2 import kernel
-from mccli2.frontend_interactive import process
+from mccli2.frontend_interactive import process, Here
 
 class Node:
     def __init__(self, name):
@@ -30,14 +30,14 @@ def session(current="b"):
     s = kernel.MeshSession()
     for name in "abc":
         s.add_connection(Node(name.upper()), name)
-    s.current = current
-    return s
+    return Here(s, current)
 
 class Source(unittest.IsolatedAsyncioTestCase):
     async def typed(self, line, current="b"):
-        s, shown = session(current), []
+        here, shown = session(current), []
+        s = here.sess
         s.display_result = shown.append
-        process(s, line)
+        process(here, line)
         while s.tasks:
             await asyncio.gather(*list(s.tasks))
         return [(r.get("who") or r.get("root") or r.get("error"), r.get("source")) for r in shown]
@@ -67,9 +67,9 @@ class Source(unittest.IsolatedAsyncioTestCase):
 
 class Kernel(unittest.IsolatedAsyncioTestCase):
     async def test_source_is_only_there_if_asked_for(self):
-        s = session()
+        s = session().sess
         res = await kernel.run(s, [{"cmd": "whoami", "conn": "a"}, {"cmd": "whoami", "conn": "c", "source": "mine"}])
-        self.assertEqual([{k: v for k, v in r.items() if k != "req"} for r in res],
+        self.assertEqual([{k: v for k, v in r.items() if k not in ("req", "conn")} for r in res],
                          [{"who": "A"}, {"who": "C", "source": "mine"}])
         res = await kernel.run(s, {"par": [{"cmd": "whoami", "conn": "a", "source": 1}, {"cmd": "boom", "conn": "a", "source": 2}]})
         self.assertEqual([r["source"] for r in res], [1, 2])    # errors too

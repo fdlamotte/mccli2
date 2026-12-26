@@ -40,9 +40,9 @@ def complete_connection(sess, text=""):
     return [c for c in _candidates(((f"/{n}/", kernel.CONTEXTS.get(type(con), type(con).__name__))
                                     for n, (con, _) in sess.connections.items()), text) if c.text != text]
 
-def complete_command(sess, text="", root=False):
-    on = sess.context(root)
-    return _candidates(((n, usage(c)) for (o, n), c in sorted(kernel.COMMANDS.items(), key=lambda kv: kv[0][1]) if o == on), text)
+def complete_command(sess, conn=None, text=""):
+    on = sess.context(conn)
+    return _candidates(((n, usage(c)) for (o, n), c in sorted(kernel.COMMANDS.items(), key=lambda kv: kv[0][1]) if o == on or on and o is None and c.everywhere), text)
 
 def complete_option(cmd, text="", exclude=()):
     return _candidates(((p.name, "required" if p.default is inspect.Parameter.empty else f"default {p.default!r}")
@@ -62,24 +62,23 @@ def typed_options(cmd, words):
             opts[shorts.get(w[1], w[1])] = w[2:]
     return opts
 
-def complete_param(sess, cmd, name, text="", args=(), opts=None):
+def complete_param(sess, conn, cmd, name, text="", args=(), opts=None):
     param = next((p for p in user_params(cmd) if p.name == name), None)
     if param is None:
         return []
     provider = cmd.complete.get(name)
     if provider is None:
         return _candidates(["true", "false"], text) if isinstance(param.default, bool) else []
-    ctx = CompletionContext(sess, args=list(args), opts=dict(opts or {}))
+    ctx = CompletionContext(sess, conn=conn, args=list(args), opts=dict(opts or {}))
     if cmd.on:
-        ctx.conn = sess.current
         try:
             ctx.target = sess.get(ctx.conn)[0]
         except CmdError:
             return []
     return _candidates(provider(ctx), text)
 
-def candidates(sess, text):
-    """What can be typed at the end of `text`, as (Candidate, start, insert): `start` is where in `text`
+def candidates(sess, text, conn=None):
+    """What can be typed at the end of `text` on connection `conn` (None: root), as (Candidate, start, insert): `start` is where in `text`
     the word being completed begins and `insert` what replaces it. Independent of any UI toolkit."""
     parsed = last_command(text)
     if parsed is None:                                    # in the sink: a shell command, a file name
@@ -87,27 +86,25 @@ def candidates(sess, text):
     words, start = parsed
     partial = words[-1]
 
-    root, conn, name = split_word(words[0] if len(words) > 1 else partial)
-    try:
-        scope = sess.at(conn) if conn else sess               # the session as /node/ sees it
-    except CmdError:                                      # no such connection (yet)
-        scope = None
+    root, node, name = split_word(words[0] if len(words) > 1 else partial)
+    known = not node or node in sess.connections          # no such connection (yet)
+    at = None if root else node or conn                   # whose command it is
 
     if len(words) == 1:                                   # the command, or the connection it is addressed to: /node/command
         if partial.startswith("/"):
             for c in complete_connection(sess, partial):
                 yield c, start, shlex.quote(c.text)
-        prefix = "/" if root else shlex.quote(f"/{conn}/") if conn else ""
-        for c in complete_command(scope, name, root=root) if scope else ():
+        prefix = "/" if root else shlex.quote(f"/{node}/") if node else ""
+        for c in complete_command(sess, at, name) if known else ():
             yield c, start, prefix + c.text
         return
 
     if not words[0]:
         return
-    cmd = scope and scope.find_command(name, root)
+    cmd = sess.find_command(at, name) if known else None
     if cmd is None:                                       # left to the node's CLI
         return
-    sess = scope                                          # what is completed below is for that connection
+    conn = node or conn                                   # what is completed below is for that connection
     positional = [w for w in words[1:-1] if not (w.startswith("-") and len(w) > 1)]
 
     shorts = short_options(cmd)
@@ -118,7 +115,7 @@ def candidates(sess, text):
     if partial.startswith("--") and "=" in partial:       # value of an option
         opt, _, value = partial[2:].partition("=")
         at = start + text[start:].index("=") + 1
-        for c in complete_param(sess, cmd, opt, value, positional, opts):
+        for c in complete_param(sess, conn, cmd, opt, value, positional, opts):
             yield c, at, shlex.quote(c.text)
     elif partial.startswith("--"):                        # name of a long option
         for c in complete_option(cmd, partial[2:], exclude=given):
@@ -131,10 +128,10 @@ def candidates(sess, text):
     elif partial.startswith("-"):                         # value of a short option, glued to it: -pSecret
         name = shorts.get(partial[1], partial[1])
         if name not in flags:
-            for c in complete_param(sess, cmd, name, partial[2:], positional, opts):
+            for c in complete_param(sess, conn, cmd, name, partial[2:], positional, opts):
                 yield c, start + 2, shlex.quote(c.text)
     else:                                                 # a positional argument
         params = [p for p in user_params(cmd) if p.name not in opts]
         if len(positional) < len(params):
-            for c in complete_param(sess, cmd, params[len(positional)].name, partial, positional, opts):
+            for c in complete_param(sess, conn, cmd, params[len(positional)].name, partial, positional, opts):
                 yield c, start, shlex.quote(c.text)

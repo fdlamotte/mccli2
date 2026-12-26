@@ -1,6 +1,5 @@
 import asyncio
 import contextlib
-import copy
 import contextvars
 import json
 import sys
@@ -23,12 +22,10 @@ def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=
     fn.name = name or fn.__name__
     fn.on = on
     fn.session = session
+    fn.everywhere = everywhere   # a session command that frontends also accept, as is, on a connection
     fn.shorts = shorts or {}
     fn.complete = complete or {}   # parameter name -> provider of values
     COMMANDS[(on, fn.name)] = fn
-    if everywhere:
-        for c in CONTEXTS:
-            COMMANDS[(c, fn.name)] = fn
     if fallback:
         FALLBACKS[on] = fn
     return fn
@@ -36,15 +33,14 @@ def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=
 class MeshSession:
     def __init__(self):
         self.connections = {}
-        self.current = None
         self.tasks = set()
         self.sync_on_connect = False
         self.scanned = []               # last scan: the Targets it found
         self.scanned_kinds = set()      # the kinds of target a scan has been made of
         self.auto_update_contacts = False   # let meshcore refresh the contacts when nodes advertise or their path changes
         self.select = None              # async (title, text, [(value, label)]) -> the value chosen, None if none: how a frontend that can asks the person to choose
-        self.default_out = None         # sink (see run_out) of the results of the lines typed in the interactive frontend, if they have none
         self.startup_scan = False       # let the frontend scan before it connects the devices asked for at startup
+        self.on_connected = lambda name: None   # a connect command made this connection: a frontend may want to go there
         self.preload_contacts = False   # load the contacts right after connecting (completion lists them without any I/O)
         self.display = lambda event: print(event)               # events coming from the nodes
         self.display_result = lambda res: self.display(res)     # results of commands
@@ -56,25 +52,21 @@ class MeshSession:
 
     def add_connection(self, con, name, lock=None):
         self.connections[name] = (con, lock or asyncio.Lock())
-        self.current = self.current or name
 
-    def get(self, name=None):
-        """(mc, lock) of connection `name`, default the current one."""
-        name = name or self.current
+    def get(self, name):
+        """(mc, lock) of connection `name`."""
         if name not in self.connections:
             raise CmdError(f"No connection {name!r}" if name else "No connection", ERR_NO_CONNECTION)
         return self.connections[name]
 
-    def at(self, conn):
-        """The session as seen when connection `conn` is the current one: a view, it shares everything else."""
-        self.get(conn)   # no such connection: CmdError
-        view = copy.copy(self)
-        view.current = conn
-        return view
-
-    def find_command(self, name, root=False):
-        """The command called `name` that the current connection offers, or the root one if `root`; None if there is none."""
-        return COMMANDS.get((self.context(root), name))
+    def find_command(self, conn, name):
+        """For frontends: the command `name` stands for on connection `conn` (None: root), else None.
+        On a connection that is one of its own, or a session command available everywhere."""
+        command = COMMANDS.get((self.context(conn), name))
+        if command is None and conn is not None:
+            root = COMMANDS.get((None, name))
+            command = root if root and root.everywhere else None
+        return command
 
     def scanned_devices(self, kind=None):
         """What the last scan found (of that kind, if given), as (text, hint, aliases) for connect."""
@@ -88,13 +80,12 @@ class MeshSession:
                 res.append((t.address, f"{t.kind} {t.name or ''}".strip()))
         return res
 
-    def context(self, root=False):
-        """Key under which the commands usable now are registered: the type of the current connection, None for the root ones."""
-        return None if root or self.current is None else type(self.get()[0])
+    def context(self, conn=None):
+        """Key under which the commands of connection `conn` are registered: its type, None for the root ones."""
+        return None if conn is None else type(self.get(conn)[0])
 
-    def fallback_cmd(self):
-        con = self.connections.get(self.current)
-        return FALLBACKS.get(type(con[0])) if con else None
+    def fallback_cmd(self, conn):
+        return FALLBACKS.get(self.context(conn)) if conn else None
 
     def emit(self, event):
         self.display(event)
@@ -175,6 +166,8 @@ async def run(sess, cmds):
             return list(await asyncio.gather(*(run(sess, c) for c in cmds["par"])))
         cmds = cmds["seq"]   # one after the other, up to the first error: that is what a list does
 
+    used = {}   # the connection the command ran on, told in its result
+
     async def _run_one(sess, cmds):
         if not isinstance(cmds, dict):
             raise CmdError("Kernel only processes dicts or lists", ERR_USAGE)
@@ -184,17 +177,17 @@ async def run(sess, cmds):
         conn = params.pop("conn", None)
         args = params.pop("args", [])
         params.pop("source", None)   # not a parameter: the label of the result, see run
-        if conn == "." or conn is None and not (None, name) in COMMANDS:
-        # if no conn is specified, priority to session else current connection
-            conn = sess.current
-        on = type(sess.get(conn)[0]) if conn else None
+        on = sess.context(conn)
         key = (on, name)
         if key not in COMMANDS:
+            if conn is None and any(n == name for _, n in COMMANDS):
+                raise CmdError(f"{name} needs a conn", ERR_NO_CONNECTION)
             raise CmdError(f"Unknown command {name}", ERR_USAGE)
         cmd = COMMANDS[key]
         if cmd.session: # session is added at runtime
             args = [sess] + args
         if cmd.on:
+            used["conn"] = conn
             target, lock = sess.get(conn)
             args = [target] + args
         else:
@@ -218,6 +211,7 @@ async def run(sess, cmds):
         res = to_dict(await _run_one(sess, cmds))
     except Exception as e:
         res = error_dict(e)
+    res = {**res, **used}
     if isinstance(cmds, dict):
         res["req"] = {k: "***" if k in ("password", "pin") and v else v for k, v in cmds.items()}
     if isinstance(cmds, dict) and cmds.get("source") is not None:   # where the caller says the result comes from, unless it says so itself

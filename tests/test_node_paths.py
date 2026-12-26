@@ -4,7 +4,7 @@ import asyncio
 import unittest
 
 from mccli2 import kernel
-from mccli2.frontend_interactive import process
+from mccli2.frontend_interactive import process, Here
 from mccli2.helpers.completion import candidates
 from mccli2.helpers.line_parser import split_word, after_first_word
 
@@ -53,9 +53,10 @@ class Words(unittest.TestCase):
 class Run(unittest.IsolatedAsyncioTestCase):
     async def run_lines(self, *lines):
         s, shown = session(), []
+        here = Here(s, "a")
         s.display_result = shown.append
         for line in lines:
-            process(s, line)
+            process(here, line)
         await asyncio.sleep(0.05)
         return shown
 
@@ -75,7 +76,7 @@ class Run(unittest.IsolatedAsyncioTestCase):
 
 class Completion(unittest.TestCase):
     def texts(self, text):
-        return sorted((c.text, ins) for c, start, ins in candidates(session(), text))
+        return sorted((c.text, ins) for c, start, ins in candidates(session(), text, "a"))
 
     def test_connections_after_a_slash(self):
         self.assertIn(("/b/", "/b/"), self.texts("/"))

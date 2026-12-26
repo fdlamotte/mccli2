@@ -2,7 +2,7 @@ import unittest
 from unittest.mock import patch
 
 from mccli2 import commands, kernel
-from mccli2.frontend_interactive import process
+from mccli2.frontend_interactive import process, Here
 from mccli2.helpers.introspect import usage
 
 
@@ -23,7 +23,7 @@ def parse(line):
         coro.close()
     sess.spawn = spawn
     with patch("builtins.print") as out:
-        process(sess, line)
+        process(Here(sess), line)
     return (got[0] if got else None), str(out.call_args)
 
 

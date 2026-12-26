@@ -2,7 +2,7 @@ import asyncio
 import unittest
 
 from mccli2 import commands, kernel
-from mccli2.frontend_interactive import startup
+from mccli2.frontend_interactive import startup, Here
 
 
 def spawned(sess):
@@ -21,7 +21,7 @@ class InputTest(unittest.TestCase):
         sess = kernel.MeshSession()
         sess.startup_scan = False
         got = spawned(sess)
-        asyncio.run(startup(sess, ["MeshCore-My Node;2"]))
+        asyncio.run(startup(Here(sess), ["MeshCore-My Node;2"]))
         self.assertEqual(len(got), 1)
         cmd = got[0]["seq"][0]["par"][0]
         self.assertEqual((cmd["cmd"], cmd["addr"]), ("connect", "MeshCore-My Node;2"))

@@ -71,7 +71,7 @@ async def mesh_connect(mc, session, node, name=None, password=None):
         raise CmdError(f"{name} is already connected")
     link = MeshLink(mc, contact, gateway)
     session.add_connection(link, name, lock=session.connections[gateway][1])
-    session.current = name
+    session.on_connected(name)
     login_res = {"no_login": "already has path"}
     if not link.has_path() or not password is None:
         if password is None:

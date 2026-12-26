@@ -18,6 +18,7 @@ async def main(argv):
     args, argv = parser.parse_known_args(argv)
 
     if args.makedoc:
+        frontend_interactive.register()   # so that the commands of the interactive mode are documented too
         print(helpdoc.makedoc(), end="")
         return 0
 

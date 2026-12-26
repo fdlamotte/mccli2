@@ -65,7 +65,7 @@ async def attach_companion(session, mc, name):
         await mc.disconnect()
         raise
     session.add_connection(mc, name)
-    session.current = name
+    session.on_connected(name)
     mc.auto_update_contacts = session.auto_update_contacts
 
 def is_ip(host):
@@ -113,7 +113,7 @@ async def open_serial(session, address, name, baud, repeater):
                 await link.disconnect()
                 raise CmdError(f"nothing answers on {address}, neither as a companion nor as a repeater (--repeater to connect anyway)", ERR_CONNECT) from None
     session.add_connection(link, name)
-    session.current = name
+    session.on_connected(name)
     return res
 
 def complete_addr(ctx):

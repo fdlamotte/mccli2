@@ -17,14 +17,26 @@ def format_help(res):
         lines += ["", "short options: " + ", ".join(f"-{s} = --{n}" for s, n in res["shorts"].items())]
     return "\n".join(lines)
 
-PRELUDE = 'def src: "[\\(.source)] "; '
+COLORS = {"green": 32, "yellow": 33, "cyan": 36, "red": 31, "bold": 1}
+
+PRELUDE = (
+    r'def clean: tostring | gsub("[\u0000-\u001f\u007f-\u009f]"; " "); '
+    + "".join(rf'def {name}: "\u001b[{code}m\(.)\u001b[0m"; ' for name, code in COLORS.items())
+    + r'def src: if .source then ("[\(.source | clean)]" | green) + " " else "" end; '
+)
 
 FORMATTERS = {
     "help": format_help,
-    "scan": 'src + ([.res | to_entries[] | "\\(.key): \\(.value | keys | join(", "))"] | join("\\n"))',
-    "connect": 'src + "connected to \\(.connected)"'
-           ' + if .gateway then " via \\(.gateway)" else "" end'
-           ' + if .login.no_login then " (no login: \\(.login.no_login))" else "" end',
+    "scan": (r'src + "scan result:" + ([.res | to_entries[]'
+        r' | "\n \(.key): \(.value | keys | map(clean) | join(", "))"]'
+        r' | add // " nothing found")'),
+    "connect": (r'src + "connected to \(.connected | clean)"'
+        r' + if .gateway then " via \(.gateway | clean)" else "" end'
+        r' + if .login.no_login then " (no login: \(.login.no_login | clean))" else "" end'),
+    "error": '"error: \\(.error)"',
+    "connect.error": '"could not connect: \\(.error)"',
+    "CONTACT_MSG_RECV": r'src + (.name // .pubkey_prefix | clean | cyan) + ": " + (.text | clean)',
+    "CHANNEL_MSG_RECV": r'src + ("#\(.channel_idx)" | yellow) + " " + (.text | clean)',
 }
 
 def jq_formatter(script):
@@ -38,9 +50,12 @@ def jq_formatter(script):
 
     return fmt
 
-def display_result(res):
-    name = res.get("req", {}).get("cmd")
-    fmt = None if "error" in res else FORMATTERS.get(name)
+def display_formatted(res):
+    cmd = res.get("req", {}).get("cmd") or res.get("mc_event_name") or res.get("event")
+    name = cmd
+    if "error" in res:
+        name = f"{cmd}.error" if f"{cmd}.error" in FORMATTERS else "error"
+    fmt = FORMATTERS.get(name)
     try:
         if isinstance(fmt, str):
             fmt = FORMATTERS[name] = jq_formatter(fmt)

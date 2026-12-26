@@ -118,11 +118,15 @@ async def startup(sess, devices):
     for d in devices:
         process(sess, f"/connect {shlex.quote(d)}")   # a device name may hold spaces or operators
 
+def process_event(res):
+    output_formatter.display_formatted(res)
+
 async def begin(sess, devices=[]):
     sess.sync_on_connect = True
     sess.preload_contacts = True
     sess.auto_update_contacts = True
-    sess.display_result = output_formatter.display_result
+    sess.display_result = output_formatter.display_formatted
+    sess.display = process_event
     sess.select = select
     p_sess = PromptSession(completer=MeshCompleter(sess))
     with patch_stdout(raw=True):

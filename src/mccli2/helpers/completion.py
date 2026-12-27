@@ -18,6 +18,7 @@ class Candidate:
 @dataclass
 class CompletionContext:
     sess: object
+    text: str = ""          # what is typed of the value being completed
     conn: str = None        # name of the connection the command would run on (None if it has no target)
     target: object = None   # that connection's object (MeshCore, MeshLink)
     args: list = field(default_factory=list)   # positional arguments already typed
@@ -69,7 +70,7 @@ def complete_param(sess, conn, cmd, name, text="", args=(), opts=None):
     provider = cmd.complete.get(name)
     if provider is None:
         return _candidates(["true", "false"], text) if isinstance(param.default, bool) else []
-    ctx = CompletionContext(sess, conn=conn, args=list(args), opts=dict(opts or {}))
+    ctx = CompletionContext(sess, text=text, conn=conn, args=list(args), opts=dict(opts or {}))
     if cmd.on:
         try:
             ctx.target = sess.get(ctx.conn)[0]

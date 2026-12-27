@@ -129,10 +129,8 @@ async def open_sink(out):
 def flat(res):
     """The result dicts of a result, in order: a list (of a seq or a par, nested or not) is flattened, None is dropped."""
     if isinstance(res, list):
-        for r in res:
-            yield from flat(r)
-    elif res is not None:
-        yield res
+        return [x for r in res for x in flat(r)]
+    return [] if res is None else [res]
 
 async def run_out(sess, cmds):
     """A command with "out": its results go to the sink; None is returned, but for an error."""

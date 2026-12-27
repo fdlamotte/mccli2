@@ -83,7 +83,7 @@ def candidates(sess, text, conn=None):
     the word being completed begins and `insert` what replaces it. Independent of any UI toolkit."""
     parsed = last_command(text)
     if parsed is None:                                    # in the sink: a shell command, a file name
-        return
+        return []
     words, start = parsed
     partial = words[-1]
 
@@ -92,19 +92,17 @@ def candidates(sess, text, conn=None):
     at = None if root else node or conn                   # whose command it is
 
     if len(words) == 1:                                   # the command, or the connection it is addressed to: /node/command
-        if partial.startswith("/"):
-            for c in complete_connection(sess, partial):
-                yield c, start, shlex.quote(c.text)
+        conns = complete_connection(sess, partial) if partial.startswith("/") else []
         prefix = "/" if root else shlex.quote(f"/{node}/") if node else ""
-        for c in complete_command(sess, at, name) if known else ():
-            yield c, start, prefix + c.text
-        return
+        cmds = complete_command(sess, at, name) if known else []
+        return ([(c, start, shlex.quote(c.text)) for c in conns]
+                + [(c, start, prefix + c.text) for c in cmds])
 
     if not words[0]:
-        return
+        return []
     cmd = sess.find_command(at, name) if known else None
     if cmd is None:                                       # left to the node's CLI
-        return
+        return []
     conn = node or conn                                   # what is completed below is for that connection
     positional = [w for w in words[1:-1] if not (w.startswith("-") and len(w) > 1)]
 
@@ -116,23 +114,22 @@ def candidates(sess, text, conn=None):
     if partial.startswith("--") and "=" in partial:       # value of an option
         opt, _, value = partial[2:].partition("=")
         at = start + text[start:].index("=") + 1
-        for c in complete_param(sess, conn, cmd, opt, value, positional, opts):
-            yield c, at, shlex.quote(c.text)
+        return [(c, at, shlex.quote(c.text)) for c in complete_param(sess, conn, cmd, opt, value, positional, opts)]
     elif partial.startswith("--"):                        # name of a long option
-        for c in complete_option(cmd, partial[2:], exclude=given):
-            yield c, start, f"--{c.text}" + ("" if c.text in flags else "=")
+        return [(c, start, f"--{c.text}" + ("" if c.text in flags else "="))
+                for c in complete_option(cmd, partial[2:], exclude=given)]
     elif partial == "-":                                  # a lone dash: short and long options
-        for c in complete_short_option(cmd, exclude=given):
-            yield Candidate(f"-{c.text}", c.meta), start, f"-{c.text}"
-        for c in complete_option(cmd, exclude=given):
-            yield Candidate(f"--{c.text}", c.meta), start, f"--{c.text}" + ("" if c.text in flags else "=")
+        short = [(Candidate(f"-{c.text}", c.meta), start, f"-{c.text}") for c in complete_short_option(cmd, exclude=given)]
+        return short + [(Candidate(f"--{c.text}", c.meta), start, f"--{c.text}" + ("" if c.text in flags else "="))
+                        for c in complete_option(cmd, exclude=given)]
     elif partial.startswith("-"):                         # value of a short option, glued to it: -pSecret
         name = shorts.get(partial[1], partial[1])
         if name not in flags:
-            for c in complete_param(sess, conn, cmd, name, partial[2:], positional, opts):
-                yield c, start + 2, shlex.quote(c.text)
+            return [(c, start + 2, shlex.quote(c.text))
+                    for c in complete_param(sess, conn, cmd, name, partial[2:], positional, opts)]
     else:                                                 # a positional argument
         params = [p for p in user_params(cmd) if p.name not in opts]
         if len(positional) < len(params):
-            for c in complete_param(sess, conn, cmd, params[len(positional)].name, partial, positional, opts):
-                yield c, start, shlex.quote(c.text)
+            return [(c, start, shlex.quote(c.text))
+                    for c in complete_param(sess, conn, cmd, params[len(positional)].name, partial, positional, opts)]
+    return []

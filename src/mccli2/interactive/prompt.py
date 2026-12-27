@@ -29,7 +29,7 @@ def process_event(res):
     output_formatter.display_formatted(res)
 
 def prompt(here):
-    return f"{here.conn}/{here.peer}) " if here.peer else f"{here.conn or '-'}> "
+    return f"{here.conn}/{here.peer}> " if here.peer else f"{here.conn or '-'}/> "
 
 async def begin(sess, devices=[]):
     here = Here(sess)

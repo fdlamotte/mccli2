@@ -162,3 +162,8 @@ async def connect(session, addr=None, name=None, repeater=False, baud=DEFAULT_BA
     mc = await (open_tcp(target) if target.kind == "tcp" else backend_companion.connect_ble(target.address, None if pin is None else str(pin)))
     await attach_companion(session, mc, name)
     return {"connected": name, "kind": target.kind}
+
+@command(session=True)
+async def connections(session):
+    """List connections."""
+    return {"connections": list(session.connections)}

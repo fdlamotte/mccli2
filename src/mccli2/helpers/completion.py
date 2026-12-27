@@ -1,5 +1,5 @@
 """Completion of what is typed at the prompt, independent of any UI toolkit.
-The prompt_toolkit adapter is helpers/mesh_completer.py."""
+The prompt_toolkit adapter is interactive/completer.py."""
 import inspect
 import shlex
 from dataclasses import dataclass, field

@@ -8,8 +8,8 @@ from meshcore import MeshCore
 from meshcore.events import Event, EventType
 
 from mccli2 import kernel, commands
-from mccli2 import frontend_interactive as fi
-from mccli2.frontend_interactive import process, candidates, Here
+from mccli2 import interactive as fi
+from mccli2.interactive import process_line, candidates, Here
 
 def contact(name, type, key):
     return {"adv_name": name, "type": type, "public_key": key * 32, "out_path": "", "out_path_len": 0, "out_path_hash_mode": 0}
@@ -35,7 +35,7 @@ class Chat(unittest.IsolatedAsyncioTestCase):
 
     async def type(self, *lines):
         for line in lines:
-            process(self.here, line)
+            process_line(self.here, line)
             await asyncio.sleep(0.02)
 
     def sent(self):

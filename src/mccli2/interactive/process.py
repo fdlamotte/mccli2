@@ -1,0 +1,154 @@
+"""A typed line: a message of the chat, or commands to run."""
+import inspect
+
+from .. import kernel
+from ..helpers.introspect import user_params
+from ..helpers.line_parser import parse_line, split_word, after_first_word
+
+PREFIXES = ("./", "../")   # here, one level up
+
+# one reading of ./ and ../ for execution and completion
+def resolve(here, word):
+    """(level, name, on_peer) of the first word of a command: where it runs, its name without ./ or ../,
+    and whether it is a command on the peer of the chat."""
+    prefix = next((p for p in PREFIXES if word.startswith(p)), "")
+    name = word[len(prefix):]
+    if name.startswith(PREFIXES):
+        raise ValueError(f"there is only one level of ./ or ../: {word}")
+    if not prefix or name == "to":   # `to` is the same whatever its prefix
+        return here, name, False
+    if prefix == "../":
+        return here.up(), name, False
+    return here, name, here.peer is not None
+
+def peer_commands(here):
+    """What ./name can stand for in a chat: {name: command}, contact_name if there is one, else name,
+    provided it acts on a contact (its first parameter is `node`)."""
+    if "node" not in here.send:   # a channel
+        return {}
+    on = here.sess.context(here.conn)
+    res = {}
+    for name in {n.removeprefix("contact_") for o, n in kernel.COMMANDS if o == on}:
+        command = here.sess.find_command(here.conn, "contact_" + name) or here.sess.find_command(here.conn, name)
+        params = user_params(command)
+        if params and params[0].name == "node":
+            res[name] = command
+    return res
+
+def unprefix(here, text, words):
+    """(level, text, words) of a command: where it runs, and the command without its ./ or ../."""
+    head = words[0]
+    level, name, on_peer = resolve(here, head)
+    if on_peer:
+        command = peer_commands(here).get(name)
+        if command is None:
+            raise ValueError(f"not a command of {here.peer}: {head}")
+        return level, text, [command.name, here.send["node"], *words[1:]]
+    if head.startswith("./") and here.sess.find_command(level.conn, name) is None:   # a typo is not to be sent to the node
+        raise ValueError(f"not a command here: {head}")
+    return level, text.replace(head, name, 1), [name, *words[1:]]
+
+def process_line(here, line):
+    sess = here.sess
+
+    def cast_value(p, val):
+        if p and isinstance(p.default, bool):
+            return val if isinstance(val, bool) else val.lower() in ("true", "1", "yes", "on")
+        return type(p.default)(val) if p and isinstance(p.default, (int, float)) else val
+
+    def make_opts(cmd, args):
+        opts = {}
+        signature = dict(inspect.signature(cmd).parameters)
+        pos_args = []
+
+        def default_when_empty(p):
+            return True if (p and isinstance(p.default, bool)) else ""
+
+        for a in args:
+            if a.startswith("--"):
+                if "=" in a:
+                    n, val = a[2:].split("=", 1)
+                else:
+                    n = a[2:]
+                    val = default_when_empty(signature.get(n))
+                opts[n] = cast_value(signature.get(n), val)
+            elif a.startswith("-") and len(a) > 1:
+                n = cmd.shorts.get(a[1], a[1])
+                val = a[2:] if len(a) > 2 else default_when_empty(signature.get(n))
+                opts[n] = cast_value(signature.get(n), val)
+            else:
+                pos_args.append(a)
+
+        return pos_args, opts
+
+    def make_params(cmd, args, opts, conn):
+        params = {}
+        if cmd.on:
+            params["conn"] = conn
+
+        remain = list(args)
+        for p in user_params(cmd):   # each word goes to the next parameter no option has filled
+            if remain and p.name not in opts:
+                params[p.name] = cast_value(p, remain.pop(0))
+        if remain:   # for the command that asks for them, with a keyword-only `remain` parameter
+            if "remain" not in inspect.signature(cmd).parameters:
+                raise ValueError(f"unexpected arguments: {' '.join(remain)}")
+            params["remain"] = remain
+        return params
+
+    def parse_cmd(name, command, words, node, conn):
+        cmd = {"cmd": name}
+        args, opts = make_opts(command, words[1:])
+        params = make_params(command, args, opts, conn)
+        cmd = cmd | params | opts
+        if node and command.on:   # /node/command
+            cmd["conn"] = node
+        if name == "help" and conn and not cmd.get("of"):   # about where it is typed
+            cmd["of"] = conn
+        return cmd | {"source": cmd.get("conn") or "-"}   # the result says where it comes from: the connection, "-" for the session's own commands
+
+    async def execute(sess, tag, cmd, quiet=False):
+        for res in kernel.flat(await kernel.run(sess, cmd)):   # none if sent to the sink of the command
+            if quiet and not kernel.error_code(res):   # a message sent: the line typed is there to show it
+                continue
+            sess.emit_result({**res, "source": res.get("source", tag)})
+
+    def parse_step(text, words):
+        level, text, words = unprefix(here, text, words)
+        root, node, name = split_word(words[0])
+        conn = node or level.conn
+        if node and node not in sess.connections:
+            raise ValueError(f"No connection {node!r}")
+        if node and name == "to":   # it is not a connection's command
+            raise ValueError(f"to is not a command of a connection: /to /{node}/name")
+        command = sess.find_command(None if root else conn, name)
+        if command is not None:
+            try:
+                return parse_cmd(name, command, words, node, conn)
+            except ValueError as e:   # a command of ours, badly written: never sent to the node
+                raise ValueError(f"bad parameters for {name}: {e}")
+        # not one of ours: the node's CLI may know it, and gets the text as it was typed (without the /node/ of the word)
+        fallback_cmd = None if root else sess.fallback_cmd(conn)
+        if fallback_cmd is None:
+            raise ValueError(f"bad command: {text}")
+        sent = f"{name} {after_first_word(text)}".strip() if node else text
+        return {"cmd": fallback_cmd.name, "args": [sent], "conn": conn, "source": conn}
+
+    if here.peer and not line.startswith(("/",) + PREFIXES):
+        text = line[1:] if line.startswith(" ") else line
+        sess.spawn(execute(sess, here.conn, {**here.send, "conn": here.conn, "text": text}, quiet=True))
+        return
+
+    try:
+        steps, out = parse_line(line)
+        steps = [[parse_step(*cmd) for cmd in step] for step in steps]
+    except ValueError as e:
+        print(e)
+        return
+    tag = steps[0][0]["source"]   # for what comes without one, an error of the sink for instance
+    if out:
+        out = {**out, "source": tag}
+    cmd = {"seq": [{"par": step} for step in steps]}
+    if out:
+        cmd["out"] = out
+    sess.spawn(execute(sess, tag, cmd))

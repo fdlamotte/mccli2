@@ -2,7 +2,7 @@ import asyncio
 import unittest
 
 from mccli2 import commands, kernel
-from mccli2.frontend_interactive import startup, Here
+from mccli2.interactive import startup, Here
 
 
 def spawned(sess):

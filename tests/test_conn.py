@@ -4,7 +4,7 @@ import asyncio
 import unittest
 
 from mccli2 import kernel, commands
-from mccli2 import frontend_interactive as fi
+from mccli2 import interactive as fi
 from mccli2.helpers.errors import ERR_NO_CONNECTION, ERR_USAGE
 
 class Box:
@@ -41,7 +41,7 @@ class Interactive(unittest.IsolatedAsyncioTestCase):
         here = fi.Here(s, "a")
         fi.register(here)
         for line in ("help", "/help", "/a/help", "to /"):
-            fi.process(here, line)
+            fi.process_line(here, line)
             await asyncio.sleep(0.02)
         for res in shown[:3]:
             self.assertEqual(res["req"]["of"], "a")

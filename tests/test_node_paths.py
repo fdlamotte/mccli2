@@ -4,7 +4,7 @@ import asyncio
 import unittest
 
 from mccli2 import kernel
-from mccli2.frontend_interactive import process, Here
+from mccli2.interactive import process_line, Here
 from mccli2.helpers.completion import candidates
 from mccli2.helpers.line_parser import split_word, after_first_word
 
@@ -56,7 +56,7 @@ class Run(unittest.IsolatedAsyncioTestCase):
         here = Here(s, "a")
         s.display_result = shown.append
         for line in lines:
-            process(here, line)
+            process_line(here, line)
         await asyncio.sleep(0.05)
         return shown
 

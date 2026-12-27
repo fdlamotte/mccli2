@@ -3,7 +3,7 @@ import sys
 
 import argparse
 
-from . import commands, frontend_json, frontend_interactive
+from . import commands, frontend_json, interactive
 from .helpers import helpdoc
 from .kernel import MeshSession
 
@@ -18,7 +18,7 @@ async def main(argv):
     args, argv = parser.parse_known_args(argv)
 
     if args.makedoc:
-        frontend_interactive.register()   # so that the commands of the interactive mode are documented too
+        interactive.register()   # so that the commands of the interactive mode are documented too
         print(helpdoc.makedoc(), end="")
         return 0
 
@@ -29,7 +29,7 @@ async def main(argv):
         json_string = args.json_string if args.json_string else sys.stdin.read() if args.json_stdin else None
     
         if json_string is None:
-            await frontend_interactive.begin(sess, args.devices)
+            await interactive.begin(sess, args.devices)
         else:
             code = await frontend_json.begin(sess, args.devices)
             if not code:  # no commands on a session that is not the one asked for

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 from mccli2 import kernel
-from mccli2.frontend_interactive import process, Here
+from mccli2.interactive import process_line, Here
 
 class Node:
     def __init__(self, name):
@@ -37,7 +37,7 @@ class Source(unittest.IsolatedAsyncioTestCase):
         here, shown = session(current), []
         s = here.sess
         s.display_result = shown.append
-        process(here, line)
+        process_line(here, line)
         while s.tasks:
             await asyncio.gather(*list(s.tasks))
         return [(r.get("who") or r.get("root") or r.get("error"), r.get("source")) for r in shown]

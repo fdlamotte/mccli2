@@ -42,6 +42,7 @@ FORMATTERS = {
     "chan": "empty",
     "CONTACT_MSG_RECV": r'src + (.name // .pubkey_prefix | clean | cyan) + ": " + (.text | clean)',
     "CHANNEL_MSG_RECV": r'src + (.channel_name // "#\(.channel_idx)" | clean | yellow) + " " + (.text | clean)',
+    "RX_LOG_DATA": r'select(.payload_typename == "GRP_TXT") | src + (.chan_name // .chan_hash | clean | yellow) + " " + (.message // "(encrypted)" | clean) + " [snr \(.snr), path \(.path)]"',
 }
 
 def add_formatter(key, script):

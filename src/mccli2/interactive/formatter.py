@@ -1,4 +1,5 @@
 import jq, json
+from ..helpers.errors import CmdError
 
 def format_help(res):
     """Text of the result of the help command."""
@@ -37,9 +38,22 @@ FORMATTERS = {
     "cli": r'src + (.text)',
     "error": '"error: \\(.error)"',
     "connect.error": '"could not connect: \\(.error)"',
+    "msg": "empty",
+    "chan": "empty",
     "CONTACT_MSG_RECV": r'src + (.name // .pubkey_prefix | clean | cyan) + ": " + (.text | clean)',
     "CHANNEL_MSG_RECV": r'src + (.channel_name // "#\(.channel_idx)" | clean | yellow) + " " + (.text | clean)',
 }
+
+def add_formatter(key, script):
+    try:
+        fn = jq_formatter(script)
+    except ValueError as e:
+        raise CmdError(e)
+    FORMATTERS[key] = fn
+
+def remove_formatter(key):
+    if key in FORMATTERS:
+        del FORMATTERS[key]
 
 def jq_formatter(script):
     """Renvoie une fonction res -> str à partir d'un script jq."""
@@ -61,7 +75,9 @@ def display_formatted(res):
     try:
         if isinstance(fmt, str):
             fmt = FORMATTERS[name] = jq_formatter(fmt)
-        print(fmt(res) if fmt else res)
+        out = fmt(res) if fmt else res
+        if out != "":
+            print (out)
     except Exception as e:   # ne jamais perdre un résultat
         print(f"formatter {name}: {e}")
         print(res)

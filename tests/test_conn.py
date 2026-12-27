@@ -5,6 +5,7 @@ import unittest
 
 from mccli2 import kernel, commands
 from mccli2 import interactive as fi
+from mccli2.interactive import commands as interactive_commands, navigation   # registers `to`
 from mccli2.helpers.errors import ERR_NO_CONNECTION, ERR_USAGE
 
 class Box:
@@ -39,7 +40,7 @@ class Interactive(unittest.IsolatedAsyncioTestCase):
         s, shown = session(), []
         s.display_result = shown.append
         here = fi.Here(s, "a")
-        fi.register(here)
+        navigation.here = here
         for line in ("help", "/help", "/a/help", "to /"):
             fi.process_line(here, line)
             await asyncio.sleep(0.02)

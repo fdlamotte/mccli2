@@ -9,6 +9,7 @@ from meshcore.events import Event, EventType
 
 from mccli2 import kernel, commands
 from mccli2 import interactive as fi
+from mccli2.interactive import commands as interactive_commands, navigation   # registers `to`
 from mccli2.interactive import process_line, candidates, Here
 
 def contact(name, type, key):
@@ -30,7 +31,7 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         self.sess = kernel.MeshSession()
         self.sess.add_connection(self.mc, "cx")
         self.here = Here(self.sess, "cx")
-        fi.register(self.here)
+        navigation.here = self.here
         self.sess.display_result = self.shown.append
 
     async def type(self, *lines):

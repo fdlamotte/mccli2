@@ -3,12 +3,13 @@ from dataclasses import dataclass
 
 from meshcore import MeshCore
 
-from .. import kernel
 from ..backend_companion import contacts_of, channels_of, resolve_contact, get_channel_by_name, CONTACT_TYPES
 from ..helpers import completion
 from ..helpers.errors import CmdError, ERR_NO_CONNECTION, ERR_USAGE
 
 REPEATER = next(t for t, n in CONTACT_TYPES.items() if n == "repeater")
+
+here = None
 
 @dataclass
 class Here:
@@ -108,14 +109,3 @@ def destinations(here, text=""):
         else:
             res.append(completion.Candidate(f"/{n}", kind, () if here.peer else ((f"../{n}", kind),)))
     return res + [("..", "back"), ("/", "root")]
-
-def register(here=None):
-    """Adds the commands of the interactive mode, moving `here` (None: only to document them)."""
-    async def to(sess, name):
-        """Go to a connection, or talk to a contact or a channel of a companion.
-
-        name: contact or channel of the current companion; /connection, /connection/contact, .. to go back one level, ../name for a neighbour, / for the root (at the root, the / of a connection is not needed)
-        """
-        return await go(here, name)
-    to.interactive = True
-    kernel.register(to, session=True, everywhere=True, complete={"name": lambda ctx: destinations(here, ctx.text)})

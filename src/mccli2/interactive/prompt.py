@@ -7,10 +7,10 @@ from prompt_toolkit.shortcuts import radiolist_dialog
 from prompt_toolkit.patch_stdout import patch_stdout
 
 from .. import kernel
-from ..helpers import output_formatter
+from . import formatter
 from .completer import MeshCompleter, candidates
 from .process import process_line
-from .navigation import Here, register
+from .navigation import Here
 
 async def select(title, text, values):
     """Asks to choose among (value, label), as meshcore-cli -S does; None if the person gives up."""
@@ -26,19 +26,19 @@ async def startup(here, devices):
         process_line(here, f"/connect {shlex.quote(d)}")   # a device name may hold spaces or operators
 
 def process_event(res):
-    output_formatter.display_formatted(res)
+    formatter.display_formatted(res)
 
 def prompt(here):
     return f"{here.conn}/{here.peer}> " if here.peer else f"{here.conn or '-'}/> "
 
 async def begin(sess, devices=[]):
-    here = Here(sess)
-    register(here)
+    from . import navigation, commands
+    here = navigation.here = Here(sess)
     sess.on_connected = here.move
     sess.sync_on_connect = True
     sess.preload_contacts = True
     sess.auto_update_contacts = True
-    sess.display_result = output_formatter.display_formatted
+    sess.display_result = formatter.display_formatted
     sess.display = process_event
     sess.select = select
     p_sess = PromptSession(completer=MeshCompleter(here, candidates))

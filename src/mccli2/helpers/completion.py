@@ -78,6 +78,31 @@ def complete_param(sess, conn, cmd, name, text="", args=(), opts=None):
             return []
     return _candidates(provider(ctx), text)
 
+def command_candidates(sess, partial, start, conn):
+    """The command being typed, or the connection it is addressed to: /node/command."""
+    root, node, name = split_word(partial)
+    known = not node or node in sess.connections          # no such connection (yet)
+    at = None if root else node or conn                   # whose command it is
+    conns = complete_connection(sess, partial) if partial.startswith("/") else []
+    prefix = "/" if root else shlex.quote(f"/{node}/") if node else ""
+    cmds = complete_command(sess, at, name) if known else []
+    return ([(c, start, shlex.quote(c.text)) for c in conns]
+            + [(c, start, prefix + c.text) for c in cmds])
+
+def value_candidates(sess, conn, cmd, name, value, at, args, opts):
+    """Values of parameter `name`, `value` being what is typed of it, from `at` in the line."""
+    return [(c, at, shlex.quote(c.text)) for c in complete_param(sess, conn, cmd, name, value, args, opts)]
+
+def option_candidates(cmd, partial, start, given):
+    """Names of the options not given yet: `partial` is a lone dash, or starts a long option."""
+    flags = {p.name for p in user_params(cmd) if isinstance(p.default, bool)}
+    def insert(name):
+        return f"--{name}" + ("" if name in flags else "=")
+    if partial != "-":                                    # a long one, listed without its dashes
+        return [(c, start, insert(c.text)) for c in complete_option(cmd, partial[2:], exclude=given)]
+    return ([(Candidate(f"-{c.text}", c.meta), start, f"-{c.text}") for c in complete_short_option(cmd, exclude=given)]
+            + [(Candidate(f"--{c.text}", c.meta), start, insert(c.text)) for c in complete_option(cmd, exclude=given)])
+
 def candidates(sess, text, conn=None):
     """What can be typed at the end of `text` on connection `conn` (None: root), as (Candidate, start, insert): `start` is where in `text`
     the word being completed begins and `insert` what replaces it. Independent of any UI toolkit."""
@@ -86,50 +111,33 @@ def candidates(sess, text, conn=None):
         return []
     words, start = parsed
     partial = words[-1]
-
-    root, node, name = split_word(words[0] if len(words) > 1 else partial)
-    known = not node or node in sess.connections          # no such connection (yet)
-    at = None if root else node or conn                   # whose command it is
-
-    if len(words) == 1:                                   # the command, or the connection it is addressed to: /node/command
-        conns = complete_connection(sess, partial) if partial.startswith("/") else []
-        prefix = "/" if root else shlex.quote(f"/{node}/") if node else ""
-        cmds = complete_command(sess, at, name) if known else []
-        return ([(c, start, shlex.quote(c.text)) for c in conns]
-                + [(c, start, prefix + c.text) for c in cmds])
+    if len(words) == 1:
+        return command_candidates(sess, partial, start, conn)
 
     if not words[0]:
         return []
-    cmd = sess.find_command(at, name) if known else None
+    root, node, name = split_word(words[0])
+    known = not node or node in sess.connections
+    cmd = sess.find_command(None if root else node or conn, name) if known else None
     if cmd is None:                                       # left to the node's CLI
         return []
     conn = node or conn                                   # what is completed below is for that connection
-    positional = [w for w in words[1:-1] if not (w.startswith("-") and len(w) > 1)]
-
-    shorts = short_options(cmd)
-    flags = {p.name for p in user_params(cmd) if isinstance(p.default, bool)}
+    args = [w for w in words[1:-1] if not (w.startswith("-") and len(w) > 1)]
     opts = typed_options(cmd, words[1:-1])
-    given = set(opts)
 
-    if partial.startswith("--") and "=" in partial:       # value of an option
+    if partial.startswith("--") and "=" in partial:       # value of a long option
         opt, _, value = partial[2:].partition("=")
         at = start + text[start:].index("=") + 1
-        return [(c, at, shlex.quote(c.text)) for c in complete_param(sess, conn, cmd, opt, value, positional, opts)]
-    elif partial.startswith("--"):                        # name of a long option
-        return [(c, start, f"--{c.text}" + ("" if c.text in flags else "="))
-                for c in complete_option(cmd, partial[2:], exclude=given)]
-    elif partial == "-":                                  # a lone dash: short and long options
-        short = [(Candidate(f"-{c.text}", c.meta), start, f"-{c.text}") for c in complete_short_option(cmd, exclude=given)]
-        return short + [(Candidate(f"--{c.text}", c.meta), start, f"--{c.text}" + ("" if c.text in flags else "="))
-                        for c in complete_option(cmd, exclude=given)]
-    elif partial.startswith("-"):                         # value of a short option, glued to it: -pSecret
-        name = shorts.get(partial[1], partial[1])
-        if name not in flags:
-            return [(c, start + 2, shlex.quote(c.text))
-                    for c in complete_param(sess, conn, cmd, name, partial[2:], positional, opts)]
-    else:                                                 # a positional argument
-        params = [p for p in user_params(cmd) if p.name not in opts]
-        if len(positional) < len(params):
-            return [(c, start, shlex.quote(c.text))
-                    for c in complete_param(sess, conn, cmd, params[len(positional)].name, partial, positional, opts)]
-    return []
+        return value_candidates(sess, conn, cmd, opt, value, at, args, opts)
+    if partial == "-" or partial.startswith("--"):        # name of an option
+        return option_candidates(cmd, partial, start, set(opts))
+    if partial.startswith("-"):                           # value of a short option, glued to it: -pSecret
+        opt = short_options(cmd).get(partial[1], partial[1])
+        param = next((p for p in user_params(cmd) if p.name == opt), None)
+        if param is None or isinstance(param.default, bool):   # a flag takes no value
+            return []
+        return value_candidates(sess, conn, cmd, opt, partial[2:], start + 2, args, opts)
+    params = [p for p in user_params(cmd) if p.name not in opts]   # a positional argument
+    if len(args) >= len(params):
+        return []
+    return value_candidates(sess, conn, cmd, params[len(args)].name, partial, start, args, opts)

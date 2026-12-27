@@ -84,14 +84,23 @@ async def go(here, name):
     here.move(conn, peer, send)
     return {"current": conn, "chat": peer} if peer else {"current": conn}
 
-def destinations(here):
+def peers(here, conn):
+    """Who can be talked to on connection `conn`, as (name, kind); nobody if it is not a companion."""
+    mc = here.sess.get(conn)[0]
+    if not isinstance(mc, MeshCore):
+        return []
+    return contacts_of(mc, [t for t in CONTACT_TYPES if t != REPEATER]) + channels_of(mc)
+
+def destinations(here, text=""):
     """Completion of `to`: who can be talked to on the current companion, then the connections.
-    The ../ forms are aliases: proposed only to who starts typing them."""
+    The ../ forms are aliases: proposed only to who starts typing them.
+    Once /connection/ is typed, who can be talked to there."""
+    for conn in sorted(here.sess.connections, key=len, reverse=True):   # as split_path reads it
+        if text.startswith(f"/{conn}/"):
+            return [(f"/{conn}/{name}", kind) for name, kind in peers(here, conn)]
     res = []
-    if here.conn and isinstance(here.sess.get(here.conn)[0], MeshCore):
-        mc = here.sess.get(here.conn)[0]
-        for name, kind in contacts_of(mc, [t for t in CONTACT_TYPES if t != REPEATER]) + channels_of(mc):
-            res.append(completion.Candidate(name, kind, (("../" + name, kind),) if here.peer else ()))
+    for name, kind in peers(here, here.conn) if here.conn else ():
+        res.append(completion.Candidate(name, kind, (("../" + name, kind),) if here.peer else ()))
     for n, (c, _) in here.sess.connections.items():
         kind = type(c).__name__
         if here.conn is None:   # at the root, a bare name is a connection
@@ -109,4 +118,4 @@ def register(here=None):
         """
         return await go(here, name)
     to.interactive = True
-    kernel.register(to, session=True, everywhere=True, complete={"name": lambda ctx: destinations(here)})
+    kernel.register(to, session=True, everywhere=True, complete={"name": lambda ctx: destinations(here, ctx.text)})

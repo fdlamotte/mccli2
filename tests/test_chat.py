@@ -105,6 +105,19 @@ class Chat(unittest.IsolatedAsyncioTestCase):
         await self.type("to rpt")
         self.assertIsNone(self.here.peer)
 
+    async def test_completion_of_a_path(self):
+        self.sess.add_connection(companion(), "cy")
+        def texts(text):
+            return [insert for _, _, insert in candidates(self.here, text)]
+        await self.type("to /cx")
+        self.assertNotIn("/cy/bob", texts("to "))
+        self.assertIn("/cy/bob", texts("to /cy/"))
+        self.assertEqual(texts("to /cy/#"), ["'/cy/#test'"])
+        self.assertNotIn("/cy/rpt", texts("to /cy/"))
+        await self.type("to bob")
+        self.assertIn("/cy/bob", texts("to /cy/b"))
+        self.assertIn("/cy/bob", texts("/to /cy/b"))
+
     async def test_completion(self):
         def texts(text):
             return [insert for _, _, insert in candidates(self.here, text)]

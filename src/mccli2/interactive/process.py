@@ -6,6 +6,7 @@ from ..helpers.introspect import user_params
 from ..helpers.line_parser import parse_line, split_word, after_first_word
 
 PREFIXES = ("./", "../")   # here, one level up
+COMMAND_STARTS = ("/", "to ") + PREFIXES
 
 # one reading of ./ and ../ for execution and completion
 def resolve(here, word):
@@ -134,7 +135,7 @@ def process_line(here, line):
         sent = f"{name} {after_first_word(text)}".strip() if node else text
         return {"cmd": fallback_cmd.name, "args": [sent], "conn": conn, "source": conn}
 
-    if here.peer and not line.startswith(("/",) + PREFIXES):
+    if here.peer and not line.startswith(COMMAND_STARTS):
         text = line[1:] if line.startswith(" ") else line
         sess.spawn(execute(sess, here.conn, {**here.send, "conn": here.conn, "text": text}, quiet=True))
         return

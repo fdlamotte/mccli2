@@ -1,11 +1,6 @@
-"""Commands of the session itself: connections, help."""
+"""Help command"""
 from ..helpers import helpdoc
 from .base import command
-
-@command(session=True)
-async def connections(session):
-    """List connections."""
-    return {"connections": list(session.connections)}
 
 @command(session=True, everywhere=True, name="help",
          complete={"name": helpdoc.command_names, "of": lambda ctx: list(ctx.sess.connections)})

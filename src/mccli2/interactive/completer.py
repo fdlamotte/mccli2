@@ -6,12 +6,12 @@ from prompt_toolkit.completion import Completer, Completion
 from .. import kernel
 from ..helpers import completion
 from ..helpers.introspect import usage
-from .process import PREFIXES, resolve, peer_commands
+from .process import PREFIXES, COMMAND_STARTS, resolve, peer_commands
 
 def candidates(here, text):
     """completion.candidates, from where the person is."""
     prefix = next((p for p in PREFIXES if text.startswith(p)), "")
-    if here.peer and not prefix and not text.startswith("/"):   # a message
+    if here.peer and not prefix and not text.startswith(COMMAND_STARTS):
         return
     first, space, _ = text.partition(" ")
     try:

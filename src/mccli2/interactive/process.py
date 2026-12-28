@@ -84,6 +84,9 @@ def cut_secret(line):
 
 def process_line(here, line):
     sess = here.sess
+    if here.moving:
+        print("not sent: `to` is not done yet, type the line again once it is")
+        return
 
     def cast_value(p, val):
         if p and isinstance(p.default, bool):
@@ -149,11 +152,15 @@ def process_line(here, line):
             cmd["of"] = conn
         return cmd | {"source": cmd.get("conn") or "-"}   # the result says where it comes from: the connection, "-" for the session's own commands
 
-    async def execute(sess, tag, cmd, quiet=False):
-        for res in kernel.flat(await kernel.run(sess, cmd)):   # none if sent to the sink of the command
-            if quiet and not kernel.error_code(res):   # a message sent: the line typed is there to show it
-                continue
-            sess.emit_result({**res, "source": res.get("source", tag)})
+    async def execute(sess, tag, cmd, quiet=False, moves=False):
+        try:
+            for res in kernel.flat(await kernel.run(sess, cmd)):   # none if sent to the sink of the command
+                if quiet and not kernel.error_code(res):   # a message sent: the line typed is there to show it
+                    continue
+                sess.emit_result({**res, "source": res.get("source", tag)})
+        finally:
+            if moves:
+                here.moving = False
 
     def parse_step(text, words):
         level, text, words = unprefix(here, text, words)
@@ -197,4 +204,6 @@ def process_line(here, line):
     cmd = {"seq": [{"par": step} for step in steps]}
     if out:
         cmd["out"] = out
-    sess.spawn(execute(sess, tag, cmd))
+    moves = any(c["cmd"] == "to" for step in steps for c in step)
+    here.moving = moves
+    sess.spawn(execute(sess, tag, cmd, moves=moves))

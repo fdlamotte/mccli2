@@ -1,4 +1,5 @@
 """Where the person is (root, connection, chat), and `to`, which moves there."""
+import contextlib
 from dataclasses import dataclass
 
 from meshcore import MeshCore
@@ -18,6 +19,7 @@ class Here:
     conn: str = None
     peer: str = None     # contact or channel chatted with
     send: dict = None    # the command that sends to the peer, without its text
+    moving: bool = False   # a `to` is not done yet: where the next line would go is not known
 
     def move(self, conn, peer=None, send=None):
         self.conn, self.peer, self.send = conn, peer, send
@@ -32,6 +34,8 @@ async def find_peer(sess, conn, name):
     mc, lock = sess.get(conn)
     if not name or not isinstance(mc, MeshCore):   # (an unused channel slot has no name)
         return None
+    if mc.contacts and hasattr(mc, "channels"):   # nothing to ask the radio: do not wait for a pending command
+        lock = contextlib.nullcontext()
     async with lock:
         # a channel is set up by the user, a contact name is whatever a node advertises: the channel wins
         named = [c for c in await get_channels(mc) if c["channel_name"].lower() == name.lower()]

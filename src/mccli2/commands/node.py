@@ -1,6 +1,7 @@
 """Commands of a repeater, room or sensor: through a companion (MeshLink) or on a serial line (SerialLink)."""
 from ..backend_mesh import MeshLink
 from ..backend_serial import SerialLink
+from ..helpers.errors import CmdError, ERR_USAGE
 from .base import command
 
 @command(on=MeshLink, shorts={"p":"password"})
@@ -27,7 +28,11 @@ async def cmd(link, text):
     """Run a line in the node's CLI (used for unknown commands)."""
     return {"text": await link.cmd(text)}
 
+SERIAL_LINE = 158   # bytes of a command line: char command[160] in the repeater's and sensor's main.cpp
+
 @command(on=SerialLink, name="cmd", fallback=True)
 async def serial_cmd(link, text):
     """Run a line in the node's CLI (used for unknown commands)."""
+    if "\r" in text or "\n" in text or len(text.encode()) > SERIAL_LINE:   # the rest would run as another command
+        raise CmdError(f"one command per call: no line break, at most {SERIAL_LINE} bytes", ERR_USAGE)
     return {"text": await link.cmd(text)}

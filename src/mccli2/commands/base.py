@@ -15,7 +15,7 @@ kernel.add_context(MeshCore, "Companion")
 kernel.add_context(MeshLink, "Repeater, room and sensor")
 kernel.add_context(SerialLink, "Serial repeater, room and sensor")
 
-def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}, fallback=False, applyToContacts=False, key_size=None, complete=None):
+def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}, fallback=False, applyToContacts=False, key_size=None, complete=None, conn_param=None):
     """ Decorator to register a comand """
     def register(fn):
         if applyToContacts:
@@ -40,5 +40,5 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
                     complete={"node": lambda ctx: contacts_of(ctx.target), **(complete or {})})
             return fn
 
-        return kernel.register(fn, name=name, on=on, everywhere=everywhere, session=session, shorts=shorts, fallback=fallback, complete=complete)
+        return kernel.register(fn, name=name, on=on, everywhere=everywhere, session=session, shorts=shorts, fallback=fallback, complete=complete, conn_param=conn_param)
     return register(fn) if fn else register

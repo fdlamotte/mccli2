@@ -36,7 +36,7 @@ def redacted(request, params=()):
 def add_context(c, title=None):
     CONTEXTS[c] = title or c.__name__
 
-def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=None, fallback=False, complete=None):
+def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=None, fallback=False, complete=None, conn_param=None):
     """Register `fn` as a command (see commands.command, the decorator)."""
     fn.name = name or fn.__name__
     fn.on = on
@@ -44,6 +44,7 @@ def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=
     fn.everywhere = everywhere   # a session command that frontends also accept, as is, on a connection
     fn.shorts = shorts or {}
     fn.complete = complete or {}   # parameter name -> provider of values
+    fn.conn_param = conn_param   # parameter a frontend fills with the connection the command is typed on, if not given
     COMMANDS[(on, fn.name)] = fn
     if fallback:
         FALLBACKS[on] = fn

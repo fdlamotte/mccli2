@@ -54,6 +54,8 @@ class MeshSession:
         self.connections = {}
         self.tasks = set()
         self.sync_on_connect = False
+        self.auto_message_fetching = False   # fetch messages as soon as a companion has some: for a frontend someone is reading
+        self.attached = {}                  # (connection, type of event) -> subscription made by attach_event
         self.scanned = []               # last scan: the Targets it found
         self.scanned_kinds = set()      # the kinds of target a scan has been made of
         self.auto_update_contacts = False   # let meshcore refresh the contacts when nodes advertise or their path changes
@@ -106,8 +108,14 @@ class MeshSession:
     def fallback_cmd(self, conn):
         return FALLBACKS.get(self.context(conn)) if conn else None
 
-    def emit(self, event):
-        self.display(event)
+    def name_of(self, con):
+        """The name of the connection whose object is `con`."""
+        return next(n for n, (c, _) in self.connections.items() if c is con)
+
+    def emit(self, event, source="-"):
+        """Passes what comes by itself to the frontend. `event`: a dict or a meshcore Event;
+        `source`: the connection it comes from, "-" for the session."""
+        self.display({**to_dict(event), "source": source})
 
     def emitter(self):
         """emit_result bound to the sink of the calling task: for callbacks, which run in other tasks."""

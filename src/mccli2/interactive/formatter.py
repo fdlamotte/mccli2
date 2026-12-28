@@ -66,7 +66,18 @@ FORMATTERS = {
     "chan": "empty",
     "CONTACT_MSG_RECV": r'src + (.name // .pubkey_prefix | clean | cyan) + (meta | if . != "" then " " + yellow else "" end) + ": " + (.text | clean)',
     "CHANNEL_MSG_RECV": r'src + (.channel_name // "#\(.channel_idx)" | clean | yellow) + (meta | if . != "" then " " + yellow else "" end) + ": " + (.text | clean)',
-    "RX_LOG_DATA": r'select(.payload_typename == "GRP_TXT") | src + (.chan_name // .chan_hash | clean | yellow) + " " + (.message // "(encrypted)" | clean) + " [snr \(.snr), path \(.path)]"',
+    # channel messages and adverts; the other packets are not shown
+    "RX_LOG_DATA": r'''
+        def radio: ("[\(.path | clean)]" | yellow) + " snr: \(.snr)dB rssi: \(.rssi)";
+        def kind: .adv_type as $t | ["NONE", "CLI", "REP", "ROOM", "SENS"][$t] // ($t | tostring);
+        if .payload_typename == "GRP_TXT" then
+            src + (.chan_name // .chan_hash | clean | yellow) + " " + (.message // "(encrypted)" | clean) + " " + radio
+        elif .payload_typename == "ADVERT" and .adv_key then
+            src + "Advert for " + (.adv_name // .adv_key[0:12] | clean | cyan) + ("/" + kind | green)
+            + (.adv_timestamp | numbers | " at " + when)
+            + (if .adv_lat then " coords: \(.adv_lat),\(.adv_lon)" else "" end)
+            + " path: " + radio
+        else empty end''',
 }
 
 def add_formatter(key, script):

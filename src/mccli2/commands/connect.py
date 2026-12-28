@@ -60,7 +60,12 @@ async def attach_companion(session, mc, name):
         if session.preload_contacts:
             await mc.ensure_contacts()
             await backend_companion.get_channels(mc)
-        mc.synced = await backend_companion.listen(mc, lambda e: session.emit({**e, "source": name}), fetch_stored=session.sync_on_connect)
+        mc.receive = backend_companion.receiver(mc, lambda ev: session.emit(ev, name))
+        for type in backend_companion.MESSAGES:   # always: any fetch may bring one
+            mc.subscribe(type, mc.receive)
+        if session.sync_on_connect:   # before the automatic fetching, so they do not compete
+            mc.synced = await backend_companion.sync(mc)
+        await backend_companion.set_auto_fetch(mc, session.auto_message_fetching)
     except BaseException:
         await mc.disconnect()
         raise
@@ -104,7 +109,7 @@ async def open_serial(session, address, name, baud, repeater):
             await attach_companion(session, mc, name)
             return {"connected": name, "kind": "serial", "role": "companion", "port": address}
         await asyncio.sleep(PORT_RELEASE)   # the failed attempt closes the port in the background
-    link = await SerialLink.open(address, baud, lambda e: session.emit({**e, "source": name}))
+    link = await SerialLink.open(address, baud, lambda e: session.emit(e, name))
     res = {"connected": name, "kind": "serial", "role": "repeater", "port": address}
     if not repeater:   # a line where nothing was heard is not a repeater: say so instead of connecting to silence
         try:

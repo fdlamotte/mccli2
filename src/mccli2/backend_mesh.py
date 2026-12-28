@@ -2,6 +2,7 @@ import asyncio
 
 from meshcore import EventType
 
+from .backend_companion import set_auto_fetch
 from .helpers.errors import CmdError, ERR_DEVICE, ERR_NO_REPLY
 
 MIN_REPLY_WAIT = 5  # seconds; the node's suggested timeout is used when it is longer
@@ -30,7 +31,9 @@ class MeshLink:
             EventType.CONTACT_MSG_RECV,
             attribute_filters={"pubkey_prefix": self.prefix, "txt_type": 1},
             timeout=60))  # listening before sending, so a fast reply is not missed
+        was_fetching = None
         try:
+            was_fetching = await set_auto_fetch(self.mc, True)   # the reply is a message: it has to be fetched
             sent = await self.mc.commands.send_cmd(self.contact, text)
             if sent is None or sent.type == EventType.ERROR:
                 raise CmdError(f"could not send: {sent.payload if sent else 'no answer'}",
@@ -41,6 +44,8 @@ class MeshLink:
             reply = None
         finally:
             waiting.cancel()
+            if was_fetching is False:
+                await set_auto_fetch(self.mc, False)
         if reply is None:
             raise CmdError(f"no reply from {self.contact['adv_name']} (is the companion in its ACL? try login)", ERR_NO_REPLY)
         return reply.payload["text"]

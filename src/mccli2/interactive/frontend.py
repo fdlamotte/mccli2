@@ -37,6 +37,7 @@ async def begin(sess, devices=[]):
     here = navigation.here = Here(sess)
     sess.on_connected = here.move
     sess.sync_on_connect = True
+    sess.auto_message_fetching = True
     sess.preload_contacts = True
     sess.auto_update_contacts = True
     sess.display_result = formatter.display_formatted

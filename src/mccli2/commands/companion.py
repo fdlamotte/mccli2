@@ -6,10 +6,11 @@ import time, datetime
 from meshcore.events import EventType
 from meshcore import MeshCore
 
-from ..helpers.errors import CmdError
+from ..helpers.errors import CmdError, ERR_USAGE
 from ..backend_mesh import MeshLink
 from ..helpers.json_tools import event_to_dict
 from ..backend_companion import connectables_of, resolve_contact
+from ..backend_companion import is_auto_fetching, set_auto_fetch, sync
 from ..backend_companion import get_channels, get_channel_by_name, channels_of
 from .base import command
 from .node import login
@@ -21,6 +22,20 @@ async def infos(mc):
     if not res.is_error():
         res.payload = res.payload | mc.self_info
     return res
+
+@command(on=MeshCore, complete={"state": lambda ctx: ["on", "off"]})
+async def auto_fetch(mc, state=None):
+    """Fetch messages as they arrive, or leave them in the companion.
+
+    state: on (those already waiting are fetched first) or off; nothing to show the current one
+    """
+    if state not in (None, "on", "off"):
+        raise CmdError("state is on or off", ERR_USAGE)
+    if state == "on" and not is_auto_fetching(mc):
+        await sync(mc)
+    if state is not None:
+        await set_auto_fetch(mc, state == "on")
+    return {"auto_fetch": "on" if is_auto_fetching(mc) else "off"}
 
 @command(on=MeshCore)
 async def contacts(mc):
@@ -35,7 +50,7 @@ async def node_discover(mc, session, timeout=5.0):
     timeout: seconds to wait for answers
     """
     tag = random.randint(1, 0xFFFFFFFF)
-    source = next(n for n, (c, _) in session.connections.items() if c is mc)
+    source = session.name_of(mc)
     emit = session.emitter()   # the callback runs in another task: it must not look for the sink there
     # subscribe BEFORE sending; responses carry the tag as hex of its 4 LE bytes
     sub = mc.subscribe(EventType.DISCOVER_RESPONSE,            # results, emitted as they arrive
@@ -64,7 +79,7 @@ async def mesh_connect(mc, session, node, name=None, password=None):
     name: connection name (default: node)
     password: -p; a login is made if there is no path or a password
     """
-    gateway = next(n for n, (c, _) in session.connections.items() if c is mc)
+    gateway = session.name_of(mc)
     contact = await resolve_contact(mc, node)
     name = name or contact["adv_name"]
     if name in session.connections:

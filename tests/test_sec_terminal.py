@@ -6,8 +6,8 @@ import io
 import unittest
 
 from mccli2 import kernel, commands
-from mccli2.interactive import commands as interactive_commands, navigation
-from mccli2.interactive import process_line, formatter, prompt, Here
+from mccli2.interactive import commands as interactive_commands, frontend, navigation
+from mccli2.interactive import process_line, formatter, Here
 
 CLIPBOARD = "\x1b]52;c;ZXZpbA==\x07"   # OSC 52: writes the clipboard
 BAD = ("\x1b]", "\x07", "\x1b[2J", "\x9b", "\r", "\u202e", "\u2066")
@@ -48,7 +48,7 @@ class Terminal(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(shown({"req": {"cmd": "login"}, "error": "login to a\n[cx] bob: forged refused"}).count("\n"), 1)
 
     def test_prompt(self):
-        out = prompt.prompt(Here(kernel.MeshSession(), "cx", f"a\nb{EVIL}"))
+        out = frontend.prompt(Here(kernel.MeshSession(), "cx", f"a\nb{EVIL}"))
         self.assertNotIn("\n", out)
         self.assertClean(out)
 

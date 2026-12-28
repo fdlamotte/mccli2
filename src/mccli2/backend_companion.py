@@ -15,7 +15,6 @@ import serial
 from .backend_serial import open_error
 from .helpers.errors import CmdError
 from .helpers.errors import *
-from .helpers.json_tools import event_to_dict
 
 DEFAULT_TCP_PORT = 5000   # the port of a companion's TCP interface
 DEFAULT_BAUD = 115200
@@ -126,29 +125,59 @@ async def sync(mc):
         count += 1
     return count
 
-async def listen(mc, emit, fetch_stored=False):
+MESSAGES = (EventType.CONTACT_MSG_RECV, EventType.CHANNEL_MSG_RECV)
 
-    async def on_msg(ev):
-        if ev.payload.get("txt_type") == 1:  # reply to a CLI command: the MeshLink waiting for it takes it
-            return
-        payload = dict(ev.payload)
-        contact = mc.get_contact_by_key_prefix(payload.get("pubkey_prefix"))
-        if contact:
-            payload["name"] = contact["adv_name"]
-        if ev.type == EventType.CHANNEL_MSG_RECV:
-            try:
-                for c in await get_channels(mc):   # read from the radio the first time only
-                    if c["channel_idx"] == payload.get("channel_idx") and c["channel_name"]:
-                        payload["channel_name"] = c["channel_name"]
-            except Exception:
-                pass   # show the message with its number rather than lose it
-        emit(event_to_dict(Event(ev.type, payload, ev.attributes)))
+async def name_message(mc, ev):
+    """A received message with the names of its sender and channel; None for the reply to a CLI
+    command, which the MeshLink waiting for it takes."""
+    if ev.payload.get("txt_type") == 1:
+        return None
+    payload = dict(ev.payload)
+    contact = mc.get_contact_by_key_prefix(payload.get("pubkey_prefix"))
+    if contact:
+        payload["name"] = contact["adv_name"]
+    if ev.type == EventType.CHANNEL_MSG_RECV:
+        try:
+            for c in await get_channels(mc):   # read from the radio the first time only
+                if c["channel_idx"] == payload.get("channel_idx") and c["channel_name"]:
+                    payload["channel_name"] = c["channel_name"]
+        except Exception:
+            pass   # show the message with its number rather than lose it
+    return Event(ev.type, payload, ev.attributes)
 
-    for t in (EventType.CONTACT_MSG_RECV, EventType.CHANNEL_MSG_RECV):
-        mc.subscribe(t, on_msg)
-    stored = await sync(mc) if fetch_stored else None  # before the automatic fetching, so they do not compete
-    await mc.start_auto_message_fetching()
-    return stored
+def name_advert(mc, ev):
+    """An advert heard on the air may carry no name: that of the contact, if it is one."""
+    key = ev.payload.get("adv_key")
+    contact = key and not ev.payload.get("adv_name") and mc.get_contact_by_key_prefix(key)
+    if not contact:
+        return ev
+    return Event(ev.type, {**ev.payload, "adv_name": contact["adv_name"]}, ev.attributes)
+
+def receiver(mc, emit):
+    """The function to subscribe to the events of `mc`: it adds what they lack and gives them to `emit`,
+    one at a time, in the order they came."""
+    order = asyncio.Lock()
+
+    async def receive(ev):
+        async with order:   # naming a message may have to ask the radio
+            if ev.type in MESSAGES:
+                ev = await name_message(mc, ev)
+            elif ev.type == EventType.RX_LOG_DATA:
+                ev = name_advert(mc, ev)
+            if ev is not None:
+                emit(ev)
+
+    return receive
+
+def is_auto_fetching(mc):
+    return getattr(mc, "_auto_fetch_running", False)   # meshcore has no public way to ask
+
+async def set_auto_fetch(mc, on):
+    """Starts or stops fetching the messages of `mc` as they arrive; returns whether it was on."""
+    was = is_auto_fetching(mc)
+    if on != was:   # meshcore would subscribe a second time
+        await (mc.start_auto_message_fetching() if on else mc.stop_auto_message_fetching())
+    return was
 
 def match_mdns(name, services):
     """The mDNS service (see mdns_discover) that `name` designates: the one with that node name,

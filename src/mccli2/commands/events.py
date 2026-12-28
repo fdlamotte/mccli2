@@ -2,8 +2,8 @@ from meshcore.events import EventType
 from meshcore import MeshCore
 
 from .base import command
+from ..backend_companion import get_channels
 from ..helpers.errors import CmdError
-from ..helpers.json_tools import event_to_dict
 
 EVENTS = {
     "advert": EventType.ADVERTISEMENT,
@@ -13,11 +13,38 @@ EVENTS = {
     "telemetry": EventType.PUSHED_TELEMETRY,
 }
 
-@command(on=MeshCore, session=True)
-async def attach_event(mc, sess, type):
+def complete_type(ctx):
+    return list(EVENTS)
+
+@command(on=MeshCore, session=True, complete={"type": complete_type})
+async def attach_event(mc, sess, type=None):
+    """Show the events of a type as they arrive.
+
+    type: advert, path, contact, rxlog or telemetry; nothing to list the attached ones
+    """
+    source = sess.name_of(mc)
+    if type is None:
+        return {"attached": [t for t in EVENTS if (source, t) in sess.attached]}
     if type not in EVENTS:
         raise CmdError(f"Unknown event {type}")
-    mc.subscribe(EVENTS[type], lambda ev: sess.emit(event_to_dict(ev)))
+    if (source, type) not in sess.attached:   # once is enough
+        sess.attached[source, type] = mc.subscribe(EVENTS[type], mc.receive)
     if type == "rxlog":
+        await mc.ensure_contacts()   # to name who adverts
+        await get_channels(mc)       # to name and decrypt channel messages
         mc.set_decrypt_channel_logs(True)
+    return {"status": "ok"}
+
+@command(on=MeshCore, session=True, complete={"type": complete_type})
+async def detach_event(mc, sess, type):
+    """Stop showing the events of a type.
+
+    type: one given to attach_event
+    """
+    subscription = sess.attached.pop((sess.name_of(mc), type), None)
+    if subscription is None:
+        raise CmdError(f"{type} is not attached")
+    subscription.unsubscribe()
+    if type == "rxlog":
+        mc.set_decrypt_channel_logs(False)
     return {"status": "ok"}

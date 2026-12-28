@@ -2,6 +2,7 @@
 import inspect
 
 from .. import kernel
+from ..helpers import line_parser
 from ..helpers.introspect import user_params
 from ..helpers.line_parser import parse_line, split_word, after_first_word
 from .formatter import printable
@@ -49,6 +50,37 @@ def unprefix(here, text, words):
     if head.startswith("./") and here.sess.find_command(level.conn, name) is None:   # a typo is not to be sent to the node
         raise ValueError(f"not a command here: {head}")
     return level, text.replace(head, name, 1), [name, *words[1:]]
+
+def has_secret(words):
+    """Whether the words of one command reach a secret: of a CLI line, or of a parameter of a registered command."""
+    words = ["_" if set(w) & set(line_parser.WHITESPACE) else w for w in words]   # a quoted text is not a name
+    words[0] = words[0].rpartition("/")[2]   # without /node/, ./ or ../
+    if words[0].lower() in ("cmd", "cli"):   # what follows is the CLI line
+        words = words[1:]
+    if kernel.SECRET_LINE.match(" ".join(words) + " "):
+        return True
+    for (_, name), command in kernel.COMMANDS.items():   # of any context: the line is not resolved yet
+        if words and name == words[0].lower():
+            for i, p in enumerate(user_params(command)):
+                if p.name in kernel.SECRET_PARAMS:
+                    options = ("--" + p.name, *("-" + s for s, n in command.shorts.items() if n == p.name))
+                    if len(words) > i or any(w.startswith(options) for w in words):
+                        return True
+    return False
+
+def cut_secret(line):
+    """Whether an operator, glued to what is before or after it, is in a command that reaches a secret."""
+    words = []
+    for text, start, end, is_op in line_parser.tokenize(line)[0]:
+        if not is_op:
+            words.append(text)
+            continue
+        if words and (line[start - 1:start].strip() or line[end:end + 1].strip()) and has_secret(words):
+            return True
+        if text not in ";&":
+            break   # what follows is for the shell
+        words = []
+    return False
 
 def process_line(here, line):
     sess = here.sess
@@ -142,6 +174,10 @@ def process_line(here, line):
         return
 
     try:
+        if cut_secret(line):
+            raise ValueError('nothing sent: ; & | > would cut the password; quote it (-p"a;b"), '
+                             'or for a CLI line: cmd "password a;b"; '
+                             'a space on both sides separates two commands')
         steps, out = parse_line(line)
         steps = [[parse_step(*cmd) for cmd in step] for step in steps]
     except ValueError as e:

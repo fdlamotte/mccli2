@@ -62,6 +62,7 @@ class MeshSession:
         self.select = None              # async (title, text, [(value, label)]) -> the value chosen, None if none: how a frontend that can asks the person to choose
         self.startup_scan = False       # let the frontend scan before it connects the devices asked for at startup
         self.on_connected = lambda name: None   # a connect command made this connection: a frontend may want to go there
+        self.on_disconnected = lambda names: None   # these connections are gone: a frontend may have to leave them
         self.preload_contacts = False   # load the contacts right after connecting (completion lists them without any I/O)
         self.display = lambda event: print(event)               # events coming from the nodes
         self.display_result = lambda res: self.display(res)     # results of commands
@@ -108,6 +109,27 @@ class MeshSession:
     def fallback_cmd(self, conn):
         return FALLBACKS.get(self.context(conn)) if conn else None
 
+    async def disconnect(self, name):
+        """Removes connection `name`, and the nodes reached through it; returns their names."""
+        self.get(name)
+        names = [name] + [n for n, (c, _) in self.connections.items() if getattr(c, "gateway", None) == name]
+        removed = [self.connections.pop(n)[0] for n in names]   # first: no new command is to use them
+        self.attached = {key: sub for key, sub in self.attached.items() if key[0] not in names}
+        self.on_disconnected(names)
+        for con in removed:
+            try:
+                await con.disconnect()
+            except Exception as e:   # the others must still be disconnected
+                print(f"disconnect failed: {e}", file=sys.stderr)
+        return names
+
+    async def lost(self, name, con, reason):
+        """Connection `name`, whose object is `con`, dropped by itself."""
+        if self.connections.get(name, (None,))[0] is not con:   # already removed
+            return
+        names = await self.disconnect(name)
+        self.emit({"event": "disconnected", "reason": reason, "closed": names}, name)
+
     def name_of(self, con):
         """The name of the connection whose object is `con`."""
         return next(n for n, (c, _) in self.connections.items() if c is con)
@@ -128,7 +150,7 @@ class MeshSession:
     async def shutdown(self):
         for t in self.tasks:
             t.cancel()
-        for mc, _ in self.connections.values():
+        for mc, _ in list(self.connections.values()):
             try:
                 await mc.disconnect()
             except Exception as e:  # the others must still be disconnected

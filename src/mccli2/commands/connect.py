@@ -3,6 +3,8 @@ import asyncio
 import dataclasses
 import ipaddress
 
+from meshcore.events import EventType
+
 from ..helpers.errors import CmdError, ERR_CONNECT, ERR_DEVICE, ERR_USAGE
 from .. import backend_companion, backend_serial
 from ..backend_serial import SerialLink
@@ -70,6 +72,8 @@ async def attach_companion(session, mc, name):
         await mc.disconnect()
         raise
     session.add_connection(mc, name)
+    # in a task of its own: mc.disconnect() waits for the handlers, so it cannot be called from one
+    mc.subscribe(EventType.DISCONNECTED, lambda ev: session.spawn(session.lost(name, mc, ev.payload.get("reason"))))
     session.on_connected(name)
     mc.auto_update_contacts = session.auto_update_contacts
 
@@ -97,6 +101,11 @@ async def open_tcp(target):
             raise CmdError(f"{first}; and no {target.address} found with mDNS", ERR_CONNECT) from first
         return await backend_companion.connect_tcp(service["addresses"][0], service["port"])
 
+async def watch_serial(session, link, name):
+    """Waits for the line of `link` to be lost (disconnecting cancels its reading instead)."""
+    await asyncio.wait([link.task])
+    await session.lost(name, link, "serial_disconnect")
+
 async def open_serial(session, address, name, baud, repeater):
     """A node on a serial line: a companion, else (it does not answer the companion protocol) a repeater, room
     or sensor driven through its CLI; `repeater` goes straight to the CLI."""
@@ -119,6 +128,7 @@ async def open_serial(session, address, name, baud, repeater):
                 await link.disconnect()
                 raise CmdError(f"nothing answers on {address}, neither as a companion nor as a repeater (--repeater to connect anyway)", ERR_CONNECT) from None
     session.add_connection(link, name)
+    session.spawn(watch_serial(session, link, name))
     session.on_connected(name)
     return res
 
@@ -168,6 +178,16 @@ async def connect(session, addr=None, name=None, repeater=False, baud=DEFAULT_BA
     mc = await (open_tcp(target) if target.kind == "tcp" else backend_companion.connect_ble(target.address, None if pin is None else str(pin)))
     await attach_companion(session, mc, name)
     return {"connected": name, "kind": target.kind}
+
+@command(session=True, everywhere=True, complete={"name": lambda ctx: list(ctx.sess.connections)})
+async def disconnect(session, name=None):
+    """Close a connection, and those made through it.
+
+    name: connection name (interactive: the current one by default)
+    """
+    if name is None:
+        raise CmdError("which connection?", ERR_USAGE)
+    return {"disconnected": await session.disconnect(name)}
 
 @command(session=True)
 async def connections(session):

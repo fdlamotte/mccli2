@@ -59,6 +59,8 @@ FORMATTERS = {
     "connect": (r'src + "connected to \(.connected | clean)"'
         r' + if .gateway then " via \(.gateway | clean)" else "" end'
         r' + if .login.no_login then " (no login: \(.login.no_login | clean))" else "" end'),
+    "disconnect": r'src + "disconnected: \(.disconnected | map(clean) | join(", "))"',
+    "disconnected": r'src + ("connection lost (\(.reason | clean)): \(.closed | map(clean) | join(", "))" | red)',
     "cmd": r'src + (.text)',
     "cli": r'src + (.text)',
     "error": '"error: \\(.error | clean)"',

@@ -150,6 +150,8 @@ def process_line(here, line):
             cmd["conn"] = node
         if name == "help" and conn and not cmd.get("of"):   # about where it is typed
             cmd["of"] = conn
+        if name == "disconnect" and conn and not cmd.get("name"):   # the one it is typed on
+            cmd["name"] = conn
         return cmd | {"source": cmd.get("conn") or "-"}   # the result says where it comes from: the connection, "-" for the session's own commands
 
     async def execute(sess, tag, cmd, quiet=False, moves=False):

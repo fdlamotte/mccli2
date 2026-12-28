@@ -195,6 +195,9 @@ def process_line(here, line):
                              'a space on both sides separates two commands')
         steps, out = parse_line(line)
         steps = [[parse_step(*cmd) for cmd in step] for step in steps]
+        cmds = [c for step in steps for c in step]
+        if any(c["cmd"] == "to" for c in cmds[:-1]) or out and cmds[-1]["cmd"] == "to":   # what follows is read where `to` is typed
+            raise ValueError("to ends a line: nothing may follow it")
     except ValueError as e:
         print(printable(str(e)))   # it can name the peer of the chat
         return

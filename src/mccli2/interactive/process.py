@@ -98,16 +98,24 @@ def process_line(here, line):
         def default_when_empty(p):
             return True if (p and isinstance(p.default, bool)) else ""
 
-        for a in args:
+        def no_value(p, option, i, glued):
+            """An option that takes a value, given none and followed by a word: that word was meant for it."""
+            if p and not isinstance(p.default, bool) and i + 1 < len(args) and not args[i + 1].startswith("-"):
+                raise ValueError(f"{option} takes its value glued to it: {option}{glued}VALUE")
+
+        for i, a in enumerate(args):
             if a.startswith("--"):
                 if "=" in a:
                     n, val = a[2:].split("=", 1)
                 else:
                     n = a[2:]
+                    no_value(signature.get(n), a, i, "=")
                     val = default_when_empty(signature.get(n))
                 opts[n] = cast_value(signature.get(n), val)
             elif a.startswith("-") and len(a) > 1:
                 n = cmd.shorts.get(a[1], a[1])
+                if len(a) == 2:
+                    no_value(signature.get(n), a, i, "")
                 val = a[2:] if len(a) > 2 else default_when_empty(signature.get(n))
                 opts[n] = cast_value(signature.get(n), val)
             else:

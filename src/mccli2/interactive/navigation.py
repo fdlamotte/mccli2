@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from meshcore import MeshCore
 
-from ..backend_companion import contacts_of, channels_of, resolve_contact, get_channel_by_name, CONTACT_TYPES
+from ..backend_companion import contacts_of, channels_of, resolve_contact, get_channels, CONTACT_TYPES
 from ..helpers import completion
 from ..helpers.errors import CmdError, ERR_NO_CONNECTION, ERR_USAGE
 
@@ -33,17 +33,18 @@ async def find_peer(sess, conn, name):
     if not name or not isinstance(mc, MeshCore):   # (an unused channel slot has no name)
         return None
     async with lock:
+        # a channel is set up by the user, a contact name is whatever a node advertises: the channel wins
+        named = [c for c in await get_channels(mc) if c["channel_name"].lower() == name.lower()]
+        if named:
+            channel = next((c for c in named if c["channel_name"] == name), named[0])
+            return channel["channel_name"], {"cmd": "chan", "chan": str(channel["channel_idx"])}
         try:
             contact = await resolve_contact(mc, name)
             if contact.get("type") == REPEATER:
                 return None
             return contact["adv_name"], {"cmd": "msg", "node": contact["public_key"]}
-        except CmdError:   # not a contact, maybe a channel
-            try:
-                channel = await get_channel_by_name(mc, name)
-            except CmdError:
-                return None
-            return name, {"cmd": "chan", "chan": str(channel["channel_idx"])}
+        except CmdError:
+            return None
 
 def split_path(sess, path):
     """(connection, peer or None) of /connection[/peer]; both may hold slashes, the longest connection wins."""

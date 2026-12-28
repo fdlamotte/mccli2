@@ -1,4 +1,5 @@
 import asyncio
+import re
 import string
 
 from bleak import BleakScanner
@@ -20,12 +21,15 @@ DEFAULT_TCP_PORT = 5000   # the port of a companion's TCP interface
 DEFAULT_BAUD = 115200
 
 _ble_lock = asyncio.Lock()
+_BLE_ADDRESS = re.compile(r"[0-9a-f]{2}([:-][0-9a-f]{2}){5}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 
 MDNS_SERVICE = "_meshcore._tcp.local."   # what a companion with a TCP interface advertises
 MDNS_TIMEOUT = 2.0                       # seconds spent listening for the answers
 
 async def connect_ble(device=None, pin=None):
     """A companion over BLE; `pin` pairs with it (through the OS) if given."""
+    if device is not None and not _BLE_ADDRESS.fullmatch(device):
+        device = await ble_address(device)   # meshcore would take the first device whose name contains it
     try:
         async with _ble_lock:
             mc = await MeshCore.create_ble(device, pin=pin)  # scans if address is None
@@ -55,15 +59,26 @@ async def connect_serial(port, baud=DEFAULT_BAUD):
     except (OSError, asyncio.TimeoutError, serial.SerialException) as e:   # the port itself is the problem
         raise open_error(port, e) from e
 
+async def ble_address(name):
+    """The address of the only device called `name`, else of the only one whose name contains it."""
+    found = [(n, a) for n, a in await scan() if name in n]
+    found = [(n, a) for n, a in found if n == name] or found
+    if not found:
+        raise CmdError(f"no BLE companion called {name!r} found", ERR_CONNECT)
+    if len(found) > 1:
+        which = ", ".join(f"{n!r} at {a}" for n, a in found)
+        raise CmdError(f"several devices match {name!r}: {which}; connect to an address", ERR_CONNECT)
+    return found[0][1]
+
 async def scan(timeout=5.0):
-    """MeshCore devices in range, as {advertised name: address}."""
+    """MeshCore devices in range, as [(advertised name, address)]."""
     try:
         async with _ble_lock:
             found = await BleakScanner.discover(timeout=timeout, return_adv=True)
     except (BleakError, OSError) as e:   # OSError: no bluetooth stack on the machine
         raise CmdError(f"BLE scan failed: {e}") from e
-    return {adv.local_name: d.address for d, adv in found.values()
-            if adv.local_name and adv.local_name.startswith("MeshCore")}
+    return [(adv.local_name, d.address) for d, adv in found.values()
+            if adv.local_name and adv.local_name.startswith("MeshCore")]
 
 async def mdns_discover(timeout=MDNS_TIMEOUT):
     """The companions advertised over mDNS, as [{name, host, port, addresses, firmware}] sorted by name.

@@ -36,6 +36,10 @@ async def begin(sess, devices=[]):
     from . import navigation, commands
     here = navigation.here = Here(sess)
     sess.on_connected = here.move
+    def leave(names):
+        if here.conn in names:
+            here.move(None)
+    sess.on_disconnected = leave
     sess.sync_on_connect = True
     sess.auto_message_fetching = True
     sess.preload_contacts = True

@@ -43,7 +43,11 @@ async def scan(session, timeout=5.0, kind="all"):
             found[k] = r
     session.scanned_kinds |= set(found)
     session.scanned = [t for t in session.scanned if t.kind not in found] + [t for ts in found.values() for t in ts]   # what was not scanned stays
-    res = {"res": {k: {t.name or t.address: describe(t) for t in ts} for k, ts in found.items()}}
+    def keys(ts):   # by name, but none is to hide a namesake
+        names = [t.name for t in ts]
+        return {t.name if t.name and names.count(t.name) == 1 else t.address: describe(t) for t in ts}
+
+    res = {"res": {k: keys(ts) for k, ts in found.items()}}
     return res
 
 def describe(t):

@@ -102,10 +102,20 @@ def resolve(text, known=(), kind=None):
 
     if (t := explicit(text)) is not None:
         return checked(t)
-    for t in known:
-        if kind in (None, t.kind) and text in (t.name, t.address):
+    usable = [t for t in known if kind in (None, t.kind)]
+    for t in usable:
+        if text == t.address:
             return t
-    t = guess(text)
+    t = guess(text)   # before the names: a device is free to advertise an address that is not its own
     if t is not None:
         return checked(t)
+    named = {(t.kind, t.address, t.port): t for t in usable if t.name == text}
+    local = [t for t in named.values() if t.kind == "serial"]   # the name of a port of this machine
+    if local:
+        return local[0]
+    if len(named) > 1:
+        which = ", ".join(f"{t.kind}:{t.address}" + (f":{t.port}" if t.port else "") for t in named.values())
+        raise ValueError(f"several devices are called {text!r}, use one of: {which}")
+    if named:
+        return next(iter(named.values()))
     return None if kind is None else of_kind(text, kind)

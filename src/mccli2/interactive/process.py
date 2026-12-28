@@ -4,6 +4,7 @@ import inspect
 from .. import kernel
 from ..helpers.introspect import user_params
 from ..helpers.line_parser import parse_line, split_word, after_first_word
+from .formatter import printable
 
 PREFIXES = ("./", "../")   # here, one level up
 COMMAND_STARTS = ("/", "to ") + PREFIXES
@@ -144,7 +145,7 @@ def process_line(here, line):
         steps, out = parse_line(line)
         steps = [[parse_step(*cmd) for cmd in step] for step in steps]
     except ValueError as e:
-        print(e)
+        print(printable(str(e)))   # it can name the peer of the chat
         return
     tag = steps[0][0]["source"]   # for what comes without one, an error of the sink for instance
     if out:

@@ -31,7 +31,8 @@ def format_help(res):
         lines += ["", "short options: " + ", ".join(f"-{s} = --{n}" for s, n in res["shorts"].items())]
     return "\n".join(lines)
 
-COLORS = {"green": 32, "yellow": 33, "cyan": 36, "red": 31, "bold": 1}
+COLORS = {"green": 32, "yellow": 33, "cyan": 36, "red": 31, "bold": 1,
+          "gray": "38;5;247", "dgreen": "38;5;22"}   # the last two: what is only overheard
 
 PRELUDE = "".join(f'def {name}: "\\u001b[{code}m\\(.)\\u001b[0m"; ' for name, code in COLORS.items()) + r"""
 def clean: tostring | gsub("[\u0000-\u001f\u007f-\u009f]"; " ");
@@ -68,12 +69,12 @@ FORMATTERS = {
     "CHANNEL_MSG_RECV": r'src + (.channel_name // "#\(.channel_idx)" | clean | yellow) + (meta | if . != "" then " " + yellow else "" end) + ": " + (.text | clean)',
     # channel messages and adverts; the other packets are not shown
     "RX_LOG_DATA": r'''
-        def radio: ("[\(.path | clean)]" | yellow) + " snr: \(.snr)dB rssi: \(.rssi)";
+        def radio: ("[\(.path | clean)]" | yellow) + " " + ("snr: \(.snr)dB rssi: \(.rssi)" | gray);
         def kind: .adv_type as $t | ["NONE", "CLI", "REP", "ROOM", "SENS"][$t] // ($t | tostring);
         if .payload_typename == "GRP_TXT" then
-            src + (.chan_name // .chan_hash | clean | yellow) + " " + (.message // "(encrypted)" | clean) + " " + radio
+            src + (.chan_name // .chan_hash | clean | gray) + " " + (.message // "(encrypted)" | clean | dgreen) + " " + radio
         elif .payload_typename == "ADVERT" and .adv_key then
-            src + "Advert for " + (.adv_name // .adv_key[0:12] | clean | cyan) + ("/" + kind | green)
+            src + ("Advert for " | gray) + (.adv_name // .adv_key[0:12] | clean | cyan) + ("/" + kind | green)
             + (.adv_timestamp | numbers | " at " + when)
             + (if .adv_lat then " coords: \(.adv_lat),\(.adv_lon)" else "" end)
             + " path: " + radio

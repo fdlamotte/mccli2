@@ -22,7 +22,7 @@ async def scan(session, timeout=5.0, kind="all"):
         raise CmdError(f"kind is one of all, {', '.join(targets.KINDS)}", ERR_USAGE)
 
     async def ble_found(session):
-        return [Target("ble", a, name=n) for n, a in (await backend_companion.scan(timeout)).items()]
+        return [Target("ble", a, name=n) for n, a in await backend_companion.scan(timeout)]
 
     async def tcp_found(session):   # the companions advertised over mDNS, by their first address
         return [Target("tcp", s["addresses"][0], name=s["name"], port=s["port"],

@@ -19,19 +19,29 @@ Connect to a companion (BLE, TCP or serial) or to a repeater, room or sensor on 
 
 List connections.
 
-### `help [name=None]`
+### `disconnect [name=None]`
+
+Close a connection, and those made through it.
+
+- `name`: connection name (interactive: the current one by default)
+
+### `formatter <key> [command=None] [delete=False] [empty=False]`
+
+Manage formatters
+
+- `key`: a command or an event
+- `command`: jq string
+- `delete`: delete entry from the dict
+- `empty`: make an empty formatter
+
+Short options: `-d` = `--delete`, `-e` = `--empty`
+
+### `help [name=None] [of=None]`
 
 List commands, or document one.
 
 - `name`: command ("/name" for root)
-
-### `output [shell=None]`
-
-Show, set or clear the default output of the interactive frontend.
-
-The results of a line without | > or >> are piped to this shell command, as json, one document per line.
-
-- `shell`: shell command, quoted (`output "jq -Cc ."`); off to clear; nothing to show the current one
+- `of`: connection whose commands are meant (default: the root ones)
 
 ### `scan [timeout=5.0] [kind=all]`
 
@@ -40,13 +50,40 @@ Scan for what can be connected: BLE companions, TCP companions (mDNS), serial po
 - `timeout`: seconds (BLE and mDNS)
 - `kind`: all, ble, tcp, serial
 
-### `to <name>`
-
-Switch connection ("/" for none).
-
 ## Companion commands
 
 Usable when the current connection is a MeshCore.
+
+### `advert [flood=False]`
+
+Send an advert
+
+- `flood`: flood advert
+
+Short options: `-f` = `--flood`
+
+### `attach_event [type=None]`
+
+Show the events of a type as they arrive.
+
+- `type`: advert, path, contact, rxlog or telemetry; nothing to list the attached ones
+
+### `auto_fetch [state=None]`
+
+Fetch messages as they arrive, or leave them in the companion.
+
+- `state`: on (those already waiting are fetched first) or off; nothing to show the current one
+
+### `chan [chan=0] [text=]`
+
+Send a message through a channel
+
+- `chan`: channel number or name
+- `text`: text to send
+
+### `channels`
+
+Get channels from companion
 
 ### `cli <text>`
 
@@ -75,9 +112,25 @@ Short options: `-p` = `--password`
 
 Show a contact.
 
+### `contact_trace <node> [toDest=False]`
+
+Trace the path to a contact and back, to get the SNR at each hop.
+
+The trace goes to a repeater or a room; for other contacts, it stops at the last repeater on the path.
+
+- `toDest`: -d; go to the contact whatever its type (a sensor that repeats, for instance)
+
+Short options: `-d` = `--toDest`
+
 ### `contacts`
 
 List contacts.
+
+### `detach_event <type>`
+
+Stop showing the events of a type.
+
+- `type`: one given to attach_event
 
 ### `infos`
 
@@ -104,6 +157,21 @@ Show the path to a contact.
 
 Reset the path to a contact.
 
+### `scope [scope=None] [force_unscoped=False]`
+
+Sets scope
+
+- `scope`: scope name, 0 or nothing resets and * forces unscope msgs
+- `force_unscoped`: same as *
+
+Short options: `-u` = `--force_unscoped`
+
+### `trace <path>`
+
+Trace a path, to get the SNR at each hop.
+
+- `path`: hashes of the repeaters, as 6a,61 or 6a61; append :1 (2 bytes) or :2 (4 bytes) to a path without commas
+
 ## Repeater, room and sensor commands
 
 Usable when the current connection is a MeshLink.
@@ -115,6 +183,16 @@ Run a line in the node's CLI (used for unknown commands).
 ### `contact_info`
 
 Show a contact.
+
+### `contact_trace [toDest=False]`
+
+Trace the path to a contact and back, to get the SNR at each hop.
+
+The trace goes to a repeater or a room; for other contacts, it stops at the last repeater on the path.
+
+- `toDest`: -d; go to the contact whatever its type (a sensor that repeats, for instance)
+
+Short options: `-d` = `--toDest`
 
 ### `login [password=]`
 
@@ -154,3 +232,15 @@ Usable when the current connection is a SerialLink.
 ### `cmd <text>`
 
 Run a line in the node's CLI (used for unknown commands).
+
+## Interactive mode commands
+
+Only in the interactive frontend, usable at any time. In a chat, a line is a message unless it starts with `./` (command on the contact), `../` (command of the companion) or `/` (root command). Out of a chat, `./` is the current connection and `../` the root.
+
+### `to <name>`
+
+Go to a connection, or talk to a contact or a channel of a companion.
+
+- `name`: contact or channel of the current companion; /connection, /connection/contact, .. to go back one level, ../name for a neighbour, / for the root (at the root, the / of a connection is not needed)
+
+- `Note`: to is always available, even in a chat

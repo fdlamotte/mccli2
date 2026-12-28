@@ -31,6 +31,17 @@ def format_help(res):
         lines += ["", "short options: " + ", ".join(f"-{s} = --{n}" for s, n in res["shorts"].items())]
     return "\n".join(lines)
 
+def format_trace(res):
+    """A trace as meshcore-cli shows it in classic mode: →SNR→[hash]→SNR→"""
+    out = f"\033[32m[{res['source']}]\033[0m " if res.get("source") else " "
+    for hop in res.get("path", []):
+        snr = hop["snr"]
+        color = "1;32" if snr >= 10 else "1;31" if snr <= 0 else "1;38;5;247"   # good, bad, else
+        out += f"→\033[{color}m{snr:.2f}→\033[0m"
+        if "hash" in hop:   # the last SNR is ours: it has none
+            out += f"[{hop['hash']}]"
+    return out
+
 COLORS = {"green": 32, "yellow": 33, "cyan": 36, "red": 31, "bold": 1,
           "gray": "38;5;247", "dgreen": "38;5;22"}   # the last two: what is only overheard
 
@@ -53,6 +64,8 @@ def meta:
 
 FORMATTERS = {
     "help": format_help,
+    "trace": format_trace,
+    "contact_trace": format_trace,
     "scan": (r'src + "scan result:" + ([.res | to_entries[]'
         r' | "\n \(.key): \(.value | keys | map(clean) | join(", "))"]'
         r' | add // " nothing found")'),

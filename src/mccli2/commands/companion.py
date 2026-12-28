@@ -5,8 +5,9 @@ import time, datetime
 
 from meshcore.events import EventType
 from meshcore import MeshCore
+from meshcore.packets import AdvType
 
-from ..helpers.errors import CmdError, ERR_USAGE
+from ..helpers.errors import CmdError, ERR_USAGE, ERR_NO_REPLY
 from ..backend_mesh import MeshLink
 from ..helpers.json_tools import event_to_dict
 from ..backend_companion import connectables_of, resolve_contact
@@ -63,6 +64,64 @@ async def node_discover(mc, session, timeout=5.0):
         return res
     finally:
         sub.unsubscribe()
+
+@command(on=MeshCore)
+async def trace(mc, path):
+    """Trace a path, to get the SNR at each hop.
+
+    path: hashes of the repeaters, as 6a,61 or 6a61; append :1 (2 bytes) or :2 (4 bytes) to a path without commas
+    """
+    hashes, flags = path, None   # None: meshcore tells the hash size from the first of comma separated hashes
+    if "," not in path:
+        hashes, sep, size = path.partition(":")
+        try:
+            hashes = bytes.fromhex(hashes)
+            flags = int(size) if sep else None
+        except ValueError:
+            raise CmdError(f"bad path: {path}", ERR_USAGE) from None
+        if flags not in (None, 0, 1, 2, 3):
+            raise CmdError(f"bad hash size in path: {path}", ERR_USAGE)
+
+    tag = random.randint(1, 0xFFFFFFFF)
+    answer = asyncio.create_task(   # listening before sending, so a fast answer is not missed
+        mc.wait_for_event(EventType.TRACE_DATA, attribute_filters={"tag": tag}))
+    try:
+        res = await mc.commands.send_trace(tag=tag, flags=flags, path=hashes)
+        if res.is_error():
+            return res
+        wait = res.payload["suggested_timeout"] / 1000 * 1.2
+        try:
+            return await asyncio.wait_for(answer, wait)
+        except asyncio.TimeoutError:
+            raise CmdError(f"timeout waiting trace for path {path}", ERR_NO_REPLY) from None
+    finally:
+        answer.cancel()
+
+# the nodes that answer a trace: a client (or a sensor) does not
+TRACE_ENDS = (AdvType.REPEATER.value, AdvType.ROOM.value)
+
+@command(applyToContacts=True, shorts={"d": "toDest"})
+async def contact_trace(mc, contact, toDest=False):
+    """Trace the path to a contact and back, to get the SNR at each hop.
+
+    The trace goes to a repeater or a room; for other contacts, it stops at the last repeater on the path.
+
+    toDest: -d; go to the contact whatever its type (a sensor that repeats, for instance)
+    """
+    contact = mc.get_contact_by_key_prefix(contact["public_key"]) or contact   # its path may have changed
+    name, length = contact["adv_name"], contact["out_path_len"]
+    if length < 0:
+        raise CmdError(f"no path to {name}")
+    size = contact["out_path_hash_mode"] + 1   # bytes of a hash in out_path
+    used = 2 if size == 3 else size            # a trace has no 3 byte hashes: 2 are used
+    hops = [contact["out_path"][2 * size * i:2 * (size * i + used)] for i in range(length)]
+    if toDest or contact["type"] in TRACE_ENDS:
+        route = hops + [contact["public_key"][:2 * used]] + hops[::-1]
+    elif hops:
+        route = hops + hops[-2::-1]   # the last repeater once
+    else:
+        raise CmdError(f"nothing to trace: {name} is direct and does not answer traces")
+    return await trace(mc, f"{''.join(route)}:{0 if used == 1 else 1}")
 
 @command(on=MeshCore, fallback=True)
 async def cli(mc, text):

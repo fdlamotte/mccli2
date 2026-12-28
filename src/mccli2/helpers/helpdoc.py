@@ -55,6 +55,7 @@ def makedoc():
         for _, cmd in sorted(cmds.items()):
             out += ["", f"### `{usage(cmd)}`"]
             doc = re.sub(r"^(\w+): ", r"- `\1`: ", inspect.getdoc(cmd) or "", flags=re.M)
+            doc = re.sub(r"[ \t]+$", "", doc, flags=re.M)   # docstrings may have trailing spaces
             if doc:
                 out += ["", doc]
             if shorts := short_options(cmd):

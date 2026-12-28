@@ -161,12 +161,28 @@ def channels_of(mc):
     return [(c["channel_name"], f"channel {c['channel_idx']}")
             for c in getattr(mc, "channels", []) if c["channel_name"]]
 
+MIN_PREFIX = 12   # hex digits of a key prefix: the 6 bytes the radio addresses a node by
+
+class AmbiguousContact(Exception):
+    """Several contacts answer to what was typed. Not a CmdError: `to` must not take it for an unknown name."""
+    code = ERR_USAGE
+
 async def resolve_contact(mc, node, key_size=None):
-    def find():
-        return mc.get_contact_by_name(node) or mc.get_contact_by_key_prefix(node)
+    def is_hex(text):
+        return all(c in string.hexdigits for c in text)
+
+    def find():   # names are whatever nodes advertise: never take the first of several
+        typed = node.lower()
+        prefix = len(typed) >= MIN_PREFIX and is_hex(typed)
+        found = [c for c in mc.contacts.values() if typed and c.get("adv_name", "").lower() == typed
+                 or prefix and c["public_key"].lower().startswith(typed)]
+        if len(found) > 1:
+            who = ", ".join(f"{c.get('adv_name', '')!r} ({c['public_key'][:MIN_PREFIX]})" for c in found)
+            raise AmbiguousContact(f"{node!r} may be any of {who}: give more of the public key")
+        return found[0] if found else None
 
     def is_key(node, size):
-        return len(node) >= 2 * size and len(node) % 2 == 0 and all(c in string.hexdigits for c in node)
+        return len(node) >= 2 * size and len(node) % 2 == 0 and is_hex(node)
 
     contact = find()
     if contact:

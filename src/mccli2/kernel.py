@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import contextvars
 import json
+import re
 import sys
 import inspect
 
@@ -13,6 +14,24 @@ sink = contextvars.ContextVar("sink", default=None)   # where the results of the
 COMMANDS = {}
 CONTEXTS = {}   # type of connection -> title in the documentation
 FALLBACKS = {}
+
+SECRET_PARAMS = ("password", "pin")
+# a line of a node's CLI that carries a secret
+SECRET_LINE = re.compile(r"\s*(password|login|set\s+\S*(password|secret|prv\.key|pwd|pin)\S*)\s", re.I)
+
+def redacted(request, params=()):
+    """`request` as echoed in its result, without its secrets. `params`: the names its positional args go to."""
+    name = request.get("cmd")
+    def secret(value):   # only of a CLI line: a message may well start with "login "
+        return name in ("cmd", "cli") and isinstance(value, str) and SECRET_LINE.match(value)
+    res = {k: "***" if k in SECRET_PARAMS and v or k == "text" and secret(v) else v for k, v in request.items()}
+    args = res.get("args")
+    if isinstance(args, list) and not params and name in ("login", "connect"):   # refused before it was looked up
+        res["args"] = ["***"] * len(args)
+    elif isinstance(args, list):
+        res["args"] = ["***" if a and name in SECRET_PARAMS or name == "text" and secret(a) else a
+                       for a, name in zip(args, [*params, *[None] * len(args)])]
+    return res
 
 def add_context(c, title=None):
     CONTEXTS[c] = title or c.__name__
@@ -165,6 +184,7 @@ async def run(sess, cmds):
         cmds = cmds["seq"]   # one after the other, up to the first error: that is what a list does
 
     used = {}   # the connection the command ran on, told in its result
+    names = []   # the parameters its positional args fill
 
     async def _run_one(sess, cmds):
         if not isinstance(cmds, dict):
@@ -182,6 +202,7 @@ async def run(sess, cmds):
                 raise CmdError(f"{name} needs a conn", ERR_NO_CONNECTION)
             raise CmdError(f"Unknown command {name}", ERR_USAGE)
         cmd = COMMANDS[key]
+        names.extend(list(inspect.signature(cmd).parameters)[bool(cmd.on) + bool(cmd.session):])
         if cmd.session: # session is added at runtime
             args = [sess] + args
         if cmd.on:
@@ -211,7 +232,10 @@ async def run(sess, cmds):
         res = error_dict(e)
     res = {**res, **used}
     if isinstance(cmds, dict):
-        res["req"] = {k: "***" if k in ("password", "pin") and v else v for k, v in cmds.items()}
+        res["req"] = redacted(cmds, names)
+        head, sep, new = str(res.get("text", "")).partition("password now: ")   # the firmware repeats the new password
+        if sep and not head:   # its length is kept: the node cuts a long password
+            res["text"] = f"{sep}*** ({len(new)} characters)"
     if isinstance(cmds, dict) and cmds.get("source") is not None:   # where the caller says the result comes from, unless it says so itself
         res = {**res, "source": res.get("source", cmds["source"])}
     return res

@@ -20,11 +20,22 @@ def format_help(res):
 
 COLORS = {"green": 32, "yellow": 33, "cyan": 36, "red": 31, "bold": 1}
 
-PRELUDE = (
-    r'def clean: tostring | gsub("[\u0000-\u001f\u007f-\u009f]"; " "); '
-    + "".join(rf'def {name}: "\u001b[{code}m\(.)\u001b[0m"; ' for name, code in COLORS.items())
-    + r'def src: if .source then ("[\(.source | clean)]" | green) + " " else "" end; '
-)
+PRELUDE = "".join(f'def {name}: "\\u001b[{code}m\\(.)\\u001b[0m"; ' for name, code in COLORS.items()) + r"""
+def clean: tostring | gsub("[\u0000-\u001f\u007f-\u009f]"; " ");
+def src: if .source then ("[\(.source | clean)]" | green) + " " else "" end;
+
+# time of an epoch: the date is added when it is more than a day away
+def when:
+  . as $t
+  | strflocaltime(if (now - $t | fabs) < 86400 then "%H:%M" else "%y-%m-%d %H:%M" end);
+
+# "(time,hops,snr)" of a received message; D: direct, without flooding
+def meta:
+  [ (.sender_timestamp | numbers | when),
+    (.path_len | numbers | if . == 255 then "D" else tostring end),
+    (.SNR | numbers | "\(.)dB") ]
+  | if length > 0 then "(\(join(",")))" else "" end;
+"""
 
 FORMATTERS = {
     "help": format_help,
@@ -40,8 +51,8 @@ FORMATTERS = {
     "connect.error": '"could not connect: \\(.error)"',
     "msg": "empty",
     "chan": "empty",
-    "CONTACT_MSG_RECV": r'src + (.name // .pubkey_prefix | clean | cyan) + ": " + (.text | clean)',
-    "CHANNEL_MSG_RECV": r'src + (.channel_name // "#\(.channel_idx)" | clean | yellow) + " " + (.text | clean)',
+    "CONTACT_MSG_RECV": r'src + (.name // .pubkey_prefix | clean | cyan) + (meta | if . != "" then " " + yellow else "" end) + ": " + (.text | clean)',
+    "CHANNEL_MSG_RECV": r'src + (.channel_name // "#\(.channel_idx)" | clean | yellow) + (meta | if . != "" then " " + yellow else "" end) + ": " + (.text | clean)',
     "RX_LOG_DATA": r'select(.payload_typename == "GRP_TXT") | src + (.chan_name // .chan_hash | clean | yellow) + " " + (.message // "(encrypted)" | clean) + " [snr \(.snr), path \(.path)]"',
 }
 

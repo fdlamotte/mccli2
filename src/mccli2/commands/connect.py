@@ -179,7 +179,7 @@ async def connect(session, addr=None, name=None, repeater=False, baud=DEFAULT_BA
     await attach_companion(session, mc, name)
     return {"connected": name, "kind": target.kind}
 
-@command(session=True, everywhere=True, complete={"name": lambda ctx: list(ctx.sess.connections)})
+@command(session=True, everywhere=True, conn_param="name", complete={"name": lambda ctx: list(ctx.sess.connections)})
 async def disconnect(session, name=None):
     """Close a connection, and those made through it.
 

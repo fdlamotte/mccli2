@@ -1,5 +1,18 @@
-import jq, json
+import jq, json, re
 from ..helpers.errors import CmdError
+
+# what a terminal or a reader would take for more than text: control characters and bidirectional overrides
+UNPRINTABLE = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]")
+
+def printable(value):
+    """`value` with no unprintable character left in its strings; new lines and tabs are kept."""
+    if isinstance(value, str):
+        return UNPRINTABLE.sub(" ", value.replace("\r\n", "\n"))
+    if isinstance(value, dict):
+        return {printable(k): printable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [printable(v) for v in value]
+    return value
 
 def format_help(res):
     """Text of the result of the help command."""
@@ -47,8 +60,8 @@ FORMATTERS = {
         r' + if .login.no_login then " (no login: \(.login.no_login | clean))" else "" end'),
     "cmd": r'src + (.text)',
     "cli": r'src + (.text)',
-    "error": '"error: \\(.error)"',
-    "connect.error": '"could not connect: \\(.error)"',
+    "error": '"error: \\(.error | clean)"',
+    "connect.error": '"could not connect: \\(.error | clean)"',
     "msg": "empty",
     "chan": "empty",
     "CONTACT_MSG_RECV": r'src + (.name // .pubkey_prefix | clean | cyan) + (meta | if . != "" then " " + yellow else "" end) + ": " + (.text | clean)',
@@ -79,6 +92,7 @@ def jq_formatter(script):
     return fmt
 
 def display_formatted(res):
+    res = printable(res)   # names, texts and errors come from other nodes; custom formatters get them too
     cmd = res.get("req", {}).get("cmd") or res.get("mc_event_name") or res.get("event")
     name = cmd
     if "error" in res:

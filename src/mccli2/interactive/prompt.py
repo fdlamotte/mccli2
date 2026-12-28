@@ -29,7 +29,8 @@ def process_event(res):
     formatter.display_formatted(res)
 
 def prompt(here):
-    return f"{here.conn}/{here.peer}> " if here.peer else f"{here.conn or '-'}/> "
+    text = f"{here.conn}/{here.peer}> " if here.peer else f"{here.conn or '-'}/> "
+    return formatter.printable(text).replace("\n", " ")   # names are chosen by other people
 
 async def begin(sess, devices=[]):
     from . import navigation, commands

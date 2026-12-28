@@ -137,12 +137,15 @@ async def listen(mc, emit, fetch_stored=False):
 
 def match_mdns(name, services):
     """The mDNS service (see mdns_discover) that `name` designates: the one with that node name,
-    else the first whose node name or host name contains it; case does not matter. None if there is none."""
+    else the one whose node name or host name contains it; case does not matter. None if there is none,
+    CmdError if there are several: anyone on the network can advertise any name."""
     name = name.lower()
-    for s in services:
-        if name == s["name"].lower():
-            return s
-    return next((s for s in services if name in s["name"].lower() or s["host"] and name in s["host"].lower()), None)
+    found = ([s for s in services if name == s["name"].lower()]
+             or [s for s in services if name in s["name"].lower() or s["host"] and name in s["host"].lower()])
+    if len(found) > 1:
+        which = ", ".join(f"{s['name']!r} at {s['addresses'][0]}:{s['port']}" for s in found)
+        raise CmdError(f"several companions match {name!r}: {which}; connect to an address", ERR_CONNECT)
+    return found[0] if found else None
 
 CONNECTABLE = (AdvType.REPEATER.value, AdvType.ROOM.value, AdvType.SENSOR.value)
 CONTACT_TYPES = {1: "client", 2: "repeater", 3: "room", 4: "sensor"}

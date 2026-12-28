@@ -84,9 +84,10 @@ async def open_tcp(target):
         if target.name is not None or is_ip(target.address):
             raise
         try:
-            service = backend_companion.match_mdns(target.address, await backend_companion.mdns_discover())
+            services = await backend_companion.mdns_discover()
         except CmdError:
-            service = None
+            services = []
+        service = backend_companion.match_mdns(target.address, services)
         if service is None:
             raise CmdError(f"{first}; and no {target.address} found with mDNS", ERR_CONNECT) from first
         return await backend_companion.connect_tcp(service["addresses"][0], service["port"])

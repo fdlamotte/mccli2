@@ -51,7 +51,7 @@ class MeshSession:
         self.attached = {}                  # (connection, type of event) -> subscription made by attach_event
         self.scanned = []               # last scan: the Targets it found
         self.scanned_kinds = set()      # the kinds of target a scan has been made of
-        self.auto_update_contacts = False   # let meshcore refresh the contacts when nodes advertise or their path changes
+        self.auto_update_contacts = False   # read the contacts again when nodes advertise or their path changes
         self.select = None              # async (title, text, [(value, label)]) -> the value chosen, None if none: how a frontend that can asks the person to choose
         self.startup_scan = False       # let the frontend scan before it connects the devices asked for at startup
         self.on_connected = lambda name: None   # a connect command made this connection: a frontend may want to go there

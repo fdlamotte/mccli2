@@ -3,9 +3,9 @@
 from .. import kernel
 from ..helpers.introspect import user_params
 from ..helpers.options import make_opts, make_params
-from ..helpers.line_parser import parse_line, split_word, after_first_word
+from ..helpers.line_parser import parse_line, split_word, after_first_word, tokenize
 from .formatter import printable
-from .secret_lines import cut_secret, takes_secret
+from .secret_lines import cut_secret, takes_secret, SECRET_PARAMS
 
 PREFIXES = ("./", "../")   # here, one level up
 COMMAND_STARTS = ("/", "to ") + PREFIXES
@@ -59,9 +59,16 @@ def process_line(here, line):
         print("not sent: `to` is not done yet, type the line again once it is")
         return
 
-    def parse_cmd(name, command, words, node, conn):
+    def parse_cmd(name, command, words, node, conn, text):
         cmd = {"cmd": name} | DEFAULTS.get(name, {})
-        args, opts = make_opts(command, words[1:])
+        typed = [text[s:e].startswith("-") for _, s, e, _ in tokenize(text)[0][1:]]   # a quoted word is a value
+        # but one quoted like a password option would be taken for another parameter, and shown there
+        hidden = tuple(o for p in user_params(command) if p.name in SECRET_PARAMS
+                       for o in ("--" + p.name, *("-" + s for s, n in command.shorts.items() if n == p.name)))
+        if any(w.startswith(hidden) and not t for w, t in zip(words[len(words) - len(typed):], typed)):
+            option = hidden[-1] + ("=" if hidden[-1].startswith("--") else "")   # a long option takes it after =
+            raise ValueError(f"do not quote the whole option, write {option}\"...\"")
+        args, opts = make_opts(command, words[1:], [False] * (len(words) - 1 - len(typed)) + typed)   # the peer of a chat was not typed
         params = make_params(command, args, opts, conn)
         cmd = cmd | params | opts
         if node and command.on:   # /node/command
@@ -91,7 +98,7 @@ def process_line(here, line):
         command = sess.find_command(None if root else conn, name)
         if command is not None:
             try:
-                return parse_cmd(name, command, words, node, conn)
+                return parse_cmd(name, command, words, node, conn, text)
             except ValueError as e:   # a command of ours, badly written: never sent to the node
                 raise ValueError(f"bad parameters for {name}: {e}")
         if takes_secret(name):   # ours, typed where it does not exist: not to a node, over the air, with its secret

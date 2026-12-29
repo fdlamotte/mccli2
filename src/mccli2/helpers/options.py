@@ -12,12 +12,12 @@ def cast_value(p, val):
         return val.lower() in ("true", "1", "yes", "on")
     return type(p.default)(val) if p and isinstance(p.default, (int, float)) else val
 
-def make_opts(cmd, args):
-    """(positional words, {parameter: value} of the options)."""
+def make_opts(cmd, args, dashed):
+    """(positional words, {parameter: value} of the options). `dashed`: for each word, whether it may be an option."""
     opts, pos_args = {}, []
     signature = inspect.signature(cmd).parameters
     for i, a in enumerate(args):
-        if not a.startswith("-") or a == "-":
+        if not dashed[i] or a == "-":
             pos_args.append(a)
             continue
         if a.startswith("--"):
@@ -30,7 +30,7 @@ def make_opts(cmd, args):
         if not given:
             if p and isinstance(p.default, bool):
                 val = True
-            elif p and i + 1 < len(args) and not args[i + 1].startswith("-"):
+            elif p and i + 1 < len(args) and not dashed[i + 1]:
                 # that word was meant for the option
                 raise ValueError(f"{a} takes its value glued to it: {a}{glue}VALUE")
         opts[n] = cast_value(p, val)

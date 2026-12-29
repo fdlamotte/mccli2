@@ -42,7 +42,7 @@ def makedoc():
     sections = [("Root commands", "Usable at any time (typed with a leading `/` in the interactive frontend when a connection is current).",
                  {n: c for n, c in root.items() if not interactive(c)})]
     sections += [(f"{t} commands", f"Usable when the current connection is a {on.__name__}.",
-                  {n: c for (o, n), c in kernel.COMMANDS.items() if o == on and root.get(n) is not c})
+                  {n: c for (o, n), c in kernel.COMMANDS.items() if o == on and root.get(n) is not c and c.name == n})   # short names are not listed twice
                  for on, t in kernel.CONTEXTS.items()]
     sections.append(("Interactive mode commands",
                      "Only in the interactive frontend, usable at any time. In a chat, a line is a message unless it starts with "

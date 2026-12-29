@@ -89,9 +89,14 @@ def command_candidates(sess, partial, start, conn):
     return ([(c, start, shlex.quote(c.text)) for c in conns]
             + [(c, start, prefix + c.text) for c in cmds])
 
+def quote_value(text):
+    """shlex.quote, and quoted too if it starts with a dash, to be read as a value."""
+    quoted = shlex.quote(text)
+    return f"'{text}'" if quoted == text and text.startswith("-") else quoted
+
 def value_candidates(sess, conn, cmd, name, value, at, args, opts):
     """Values of parameter `name`, `value` being what is typed of it, from `at` in the line."""
-    return [(c, at, shlex.quote(c.text)) for c in complete_param(sess, conn, cmd, name, value, args, opts)]
+    return [(c, at, quote_value(c.text)) for c in complete_param(sess, conn, cmd, name, value, args, opts)]
 
 def option_candidates(cmd, partial, start, given):
     """Names of the options not given yet: `partial` is a lone dash, or starts a long option."""

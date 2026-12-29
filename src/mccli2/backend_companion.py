@@ -125,7 +125,7 @@ async def sync(mc):
         count += 1
     return count
 
-MESSAGES = (EventType.CONTACT_MSG_RECV, EventType.CHANNEL_MSG_RECV)
+MESSAGES = (EventType.CONTACT_MSG_RECV, EventType.CHANNEL_MSG_RECV, EventType.CHANNEL_DATA_RECV)   # all that fetching may give
 
 async def name_message(mc, ev):
     """A received message with the names of its sender and channel; None for the reply to a CLI

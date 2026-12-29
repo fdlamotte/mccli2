@@ -56,6 +56,26 @@ async def choose_target(session, kind):
         raise CmdError("no choice made", ERR_USAGE)
     return target
 
+def follow_contacts(session, mc, lock):
+    """Reads the contacts again when a node advertises or changes its path, as meshcore's auto update does,
+    but never next to a command: the radio answers ERR to a read during a read, and that ERR ends the command."""
+    waiting = False
+
+    async def refresh():
+        nonlocal waiting
+        async with lock:
+            waiting = False
+            await mc.ensure_contacts(follow=True)
+
+    def changed(ev):
+        nonlocal waiting
+        if not waiting:   # one that has not started yet will do for both
+            waiting = True
+            session.spawn(refresh())
+
+    for t in (EventType.ADVERTISEMENT, EventType.PATH_UPDATE):
+        mc.subscribe(t, changed)
+
 async def attach_companion(session, mc, name):
     """Makes `mc`, just connected, a connection of the session."""
     try:
@@ -81,7 +101,8 @@ async def attach_companion(session, mc, name):
     # in a task of its own: mc.disconnect() waits for the handlers, so it cannot be called from one
     mc.subscribe(EventType.DISCONNECTED, lambda ev: session.spawn(session.lost(name, mc, ev.payload.get("reason"))))
     session.on_connected(name)
-    mc.auto_update_contacts = session.auto_update_contacts
+    if session.auto_update_contacts:
+        follow_contacts(session, mc, session.connections[name][1])
 
 def is_ip(host):
     try:

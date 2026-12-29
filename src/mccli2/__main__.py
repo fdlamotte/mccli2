@@ -29,7 +29,7 @@ async def main(argv):
     try:
         sess = MeshSession()
         sess.startup_scan = args.scan
-        json_string = args.json_string if args.json_string else sys.stdin.read() if args.json_stdin else None
+        json_string = args.json_string if args.json_string is not None else sys.stdin.read() if args.json_stdin else None
     
         if json_string is None:
             await interactive.begin(sess, args.devices, args.init, args.no_init)

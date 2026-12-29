@@ -28,4 +28,8 @@ The interactive mode uses `~/.config/mccli2` on Linux (`$XDG_CONFIG_HOME/mccli2`
   one line at a time; blank lines and lines starting with `#` are skipped.
   `-i FILE` (`--init FILE`) runs another script instead, `--no-init` runs none.
 
+## Scopes of channels and contacts
 
+`preset_scope name scope` (in `init`, say) gives a scope to the channel or contact of that name on the companions
+connected afterwards; `channel_scope` and `contact_scope` change it on one companion. `to` applies it, and leaving
+the chat returns to the scope chosen with `scope`, or else to the default scope of the device.

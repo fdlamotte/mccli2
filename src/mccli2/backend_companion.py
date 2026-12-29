@@ -255,16 +255,45 @@ async def resolve_contact(mc, node, key_size=None):
         raise CmdError(f"unknown contact: {node}")
     return contact
 
+# The flood scope of a companion is an override of the default scope configured on the device; "" is no override.
+# It cannot be read back, and the companion keeps it until it restarts: what was set from here is remembered.
+#   mc.base_scope: the one chosen by the person (`scope`), returned to when a channel is left
+#   mc.current_scope: the one in force, None as long as nothing was set from here
+
+def scope_of(mc, attr, default=None):
+    value = getattr(mc, attr, None)
+    return value if isinstance(value, str) else default
+
+async def set_flood_scope(mc, scope, force_unscoped=False):
+    scope = "*" if force_unscoped else "" if scope in (None, "0", "None", "clear") else scope
+    res = await mc.commands.set_flood_scope(scope)
+    if res is not None and res.type != EventType.ERROR:
+        mc.current_scope = scope
+    return res
+
+def contact_scope_of(mc, contact):
+    """The scope of `contact`, None if it has none: set on this companion (contact_scope), else preset.
+    Kept apart from the contacts, which are refreshed and added to as the companion hears them."""
+    own = getattr(mc, "contact_scopes", None)
+    if isinstance(own, dict) and contact["public_key"] in own:
+        return own[contact["public_key"]] or None
+    presets = getattr(mc, "preset_scopes", None)
+    return presets.get(contact.get("adv_name", "").lower()) if isinstance(presets, dict) else None
+
 async def get_channels(mc):
     if hasattr(mc, 'channels'):
         return mc.channels
     channels = []
+    defaults = getattr(mc, "preset_scopes", None)
+    defaults = defaults if isinstance(defaults, dict) else {}
     while True:
         res = await mc.commands.get_channel(len(channels))
         if res.type == EventType.ERROR:
             break
         info = res.payload
         info["channel_secret"] = info["channel_secret"].hex()
+        if info["channel_name"].lower() in defaults:
+            info["scope"] = defaults[info["channel_name"].lower()]
         channels.append(info)
     mc.channels = channels
     return channels

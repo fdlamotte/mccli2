@@ -8,8 +8,9 @@ from prompt_toolkit.shortcuts import radiolist_dialog
 from prompt_toolkit.patch_stdout import patch_stdout
 
 from .. import kernel
+from ..backend_companion import scope_of
 from ..backend_mesh import MeshLink
-from . import config, formatter
+from . import config, formatter, navigation
 from .completer import MeshCompleter, candidates
 from .process import process_line
 from .navigation import Here
@@ -53,7 +54,8 @@ def prompt(here):
         text = f"{here.conn}{path_suffix(contact)}/> "
     elif here.peer:
         contact = con.contacts.get(here.send.get("node")) if isinstance(con, MeshCore) and here.send else None
-        text = f"{here.conn}/{here.peer}{path_suffix(contact)}> "
+        scope = scope_of(con, "current_scope")   # the one in force, shown if it is not the default of the device
+        text = f"{here.conn}/{here.peer}{path_suffix(contact)}{'|' + scope if scope else ''}> "
     else:
         text = f"{here.conn or '-'}/> "
     return formatter.printable(text).replace("\n", " ")   # names are chosen by other people
@@ -61,7 +63,7 @@ def prompt(here):
 async def begin(sess, devices=[], init=None, no_init=False):
     directory = config.config_dir()
     script = [] if no_init else config.init_lines(directory, init)   # first: a script asked for may be missing
-    from . import navigation, commands
+    from . import commands
     here = navigation.here = Here(sess)
     sess.on_connected = here.move
     def leave(names):
@@ -69,6 +71,7 @@ async def begin(sess, devices=[], init=None, no_init=False):
             here.move(None)
     sess.on_disconnected = leave
     sess.sync_on_connect = True
+    sess.reset_scope_on_connect = True
     sess.auto_message_fetching = True
     sess.preload_contacts = True
     sess.auto_update_contacts = True
@@ -86,6 +89,7 @@ async def begin(sess, devices=[], init=None, no_init=False):
                 if not here.peer:
                     break
                 here.move(here.conn)
+                sess.spawn(navigation.leave_scope(sess, here.conn))
                 continue
             except KeyboardInterrupt:
                 break
@@ -93,3 +97,6 @@ async def begin(sess, devices=[], init=None, no_init=False):
                 continue
             else:
                 process_line(here, line)
+
+    for conn in list(sess.connections):   # the companion would keep the scope after we are gone
+        await navigation.leave_scope(sess, conn)

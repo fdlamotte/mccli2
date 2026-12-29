@@ -43,6 +43,13 @@ List commands, or document one.
 - `name`: command ("/name" for root)
 - `of`: connection whose commands are meant (default: the root ones)
 
+### `preset_scope [name=None] [scope=None]`
+
+Scope of a channel or contact for the companions connected from now on
+
+- `name`: channel or contact name; nothing lists the presets
+- `scope`: scope name, * for unscoped, 0 removes the preset; nothing shows it
+
 ### `scan [timeout=5.0] [kind=all]`
 
 Scan for what can be connected: BLE companions, TCP companions (mDNS), serial ports.
@@ -81,6 +88,13 @@ Send a message through a channel
 - `chan`: channel number or name
 - `text`: text to send
 
+### `channel_scope [channel=None] [scope=None]`
+
+Scope of a channel on this companion, applied when entering it with `to`
+
+- `channel`: channel number or name; nothing lists the scopes
+- `scope`: scope name, * for unscoped, 0 removes it; nothing shows it
+
 ### `channels`
 
 Get channels from companion
@@ -113,6 +127,13 @@ Short options: `-p` = `--password`, `-t` = `--timeout`, `-a` = `--nowait`
 ### `contact_info <node>`
 
 Show a contact.
+
+### `contact_scope [node=None] [scope=None]`
+
+Scope of a contact on this companion, applied when entering its chat with `to`
+
+- `node`: contact name; nothing lists the scopes
+- `scope`: scope name, * for unscoped, 0 removes it; nothing shows it
 
 ### `contact_trace <node> [toDest=False]`
 

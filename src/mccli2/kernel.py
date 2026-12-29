@@ -54,6 +54,8 @@ class MeshSession:
     def __init__(self):
         self.connections = {}
         self.tasks = set()
+        self.preset_scopes = {}   # name (lower case) -> scope, of channels and contacts of the next companions
+        self.reset_scope_on_connect = False   # drop the scope left on a companion by whoever used it before
         self.sync_on_connect = False
         self.auto_message_fetching = False   # fetch messages as soon as a companion has some: for a frontend someone is reading
         self.attached = {}                  # (connection, type of event) -> subscription made by attach_event

@@ -155,6 +155,9 @@ Send a message.
 
 - `node`: contact name (companion only)
 - `text`: message
+- `wait_ack`: -a; wait for the delivery ack; without one, send again (up to 3 attempts, the path is reset to flood after 2)
+
+Short options: `-a` = `--wait_ack`
 
 ### `node_discover [timeout=5.0]`
 
@@ -224,6 +227,9 @@ Send a message.
 
 - `node`: contact name (companion only)
 - `text`: message
+- `wait_ack`: -a; wait for the delivery ack; without one, send again (up to 3 attempts, the path is reset to flood after 2)
+
+Short options: `-a` = `--wait_ack`
 
 ### `path`
 

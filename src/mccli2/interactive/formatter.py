@@ -266,6 +266,11 @@ FORMATTERS = {
         else .companions[] | block end''',
     "CONTACT_MSG_RECV": r'src + (.name // .pubkey_prefix | clean | cyan) + (meta | if . != "" then " " + yellow else "" end) + ": " + (.text | clean)',
     "CHANNEL_MSG_RECV": r'src + (.channel_name // "#\(.channel_idx)" | clean | yellow) + (meta | if . != "" then " " + yellow else "" end) + ": " + (.text | clean)',
+    "CHANNEL_DATA_RECV": (
+        r'src + (.channel_name // "#\(.channel_idx)" | clean | yellow)'
+        r' + (meta | if . != "" then " " + yellow else "" end)'
+        r' + ": datagram type \(.data_type), \(.data_len) bytes"'
+        r' + (if (.payload // "") != "" then " · " + (.payload | clean) else "" end)'),
     # channel messages and adverts; the other packets are not shown
     "RX_LOG_DATA": r'''
         def radio: ("[\(.path | clean)]" | yellow) + " " + ("snr: \(.snr)dB rssi: \(.rssi)" | gray);

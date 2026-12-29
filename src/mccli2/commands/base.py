@@ -37,7 +37,7 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
                 return await fn(mc, contact, *args, **kwargs)
             on_mc.__signature__ = sig.replace(parameters=[inspect.Parameter("mc", inspect.Parameter.POSITIONAL_OR_KEYWORD), inspect.Parameter("node", inspect.Parameter.POSITIONAL_OR_KEYWORD)] + extra)
             kernel.register(on_mc, name=cmd_name, on=MeshCore, session=session, shorts=shorts, fallback=fallback,
-                    complete={"node": lambda ctx: contacts_of(ctx.target), **(complete or {})})
+                    complete={"node": lambda ctx: contacts_of(ctx.target, text=ctx.text), **(complete or {})})
             return fn
 
         return kernel.register(fn, name=name, on=on, everywhere=everywhere, session=session, shorts=shorts, fallback=fallback, complete=complete, conn_param=conn_param)

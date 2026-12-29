@@ -194,14 +194,30 @@ def match_mdns(name, services):
 CONNECTABLE = (AdvType.REPEATER.value, AdvType.ROOM.value, AdvType.SENSOR.value)
 CONTACT_TYPES = {1: "client", 2: "repeater", 3: "room", 4: "sensor"}
 
-def contacts_of(mc, types=None):
-    """The contacts of a companion (no I/O: the ones it has loaded), as (name, kind of node)."""
-    return [(c["adv_name"], CONTACT_TYPES.get(c.get("type"), "")) for c in mc.contacts.values()
-            if c.get("adv_name") and (types is None or c.get("type") in types)]
+def is_hex(text):
+    return all(c in string.hexdigits for c in text)
 
-def connectables_of(mc):
+def contacts_of(mc, types=None, text=""):
+    """The contacts of a companion (no I/O: the ones it has loaded), as (name, kind of node).
+
+    Once `text`, what is typed, holds at least one byte of hex, each contact also has its key prefix
+    as an alias: (name, kind, aliases). A contact without a name is then listed by its key prefix."""
+    by_key = len(text) >= 2 and is_hex(text)
+    res = []
+    for c in mc.contacts.values():
+        if types is not None and c.get("type") not in types:
+            continue
+        name, kind = c.get("adv_name"), CONTACT_TYPES.get(c.get("type"), "")
+        key = c["public_key"][:MIN_PREFIX] if by_key else None
+        if name:
+            res.append((name, kind, ((key, f"{name} ({kind})"),)) if key else (name, kind))
+        elif key:
+            res.append((key, kind))
+    return res
+
+def connectables_of(mc, text=""):
     """The contacts a companion can connect to: repeaters, rooms and sensors."""
-    return contacts_of(mc, CONNECTABLE)
+    return contacts_of(mc, CONNECTABLE, text)
 
 def channels_of(mc):
     """The named channels of a companion (no I/O), as (name, number)."""
@@ -215,9 +231,6 @@ class AmbiguousContact(Exception):
     code = ERR_USAGE
 
 async def resolve_contact(mc, node, key_size=None):
-    def is_hex(text):
-        return all(c in string.hexdigits for c in text)
-
     def find():   # names are whatever nodes advertise: never take the first of several
         typed = node.lower()
         prefix = len(typed) >= MIN_PREFIX and is_hex(typed)

@@ -90,23 +90,29 @@ async def go(here, name):
     here.move(conn, peer, send)
     return {"current": conn, "chat": peer} if peer else {"current": conn}
 
-def peers(here, conn):
-    """Who can be talked to on connection `conn`, as (name, kind); nobody if it is not a companion."""
+def peers(here, conn, text=""):
+    """Who can be talked to on connection `conn`, as Candidates; nobody if it is not a companion.
+    `text` is what is typed of the peer (see contacts_of)."""
     mc = here.sess.get(conn)[0]
     if not isinstance(mc, MeshCore):
         return []
-    return contacts_of(mc, [t for t in CONTACT_TYPES if t != REPEATER]) + channels_of(mc)
+    found = contacts_of(mc, [t for t in CONTACT_TYPES if t != REPEATER], text) + channels_of(mc)
+    return [completion.Candidate(*p) for p in found]
 
 def destinations(here, text=""):
     """Completion of `to`: who can be talked to on the current companion, then the connections.
     The ../ forms are aliases: proposed only to who starts typing them.
     Once /connection/ is typed, who can be talked to there."""
     for conn in sorted(here.sess.connections, key=len, reverse=True):   # as split_path reads it
-        if text.startswith(f"/{conn}/"):
-            return [(f"/{conn}/{name}", kind) for name, kind in peers(here, conn)]
+        base = f"/{conn}/"
+        if text.startswith(base):
+            return [completion.Candidate(base + p.text, p.meta, tuple((base + t, m) for t, m in p.aliases))
+                    for p in peers(here, conn, text[len(base):])]
     res = []
-    for name, kind in peers(here, here.conn) if here.conn else ():
-        res.append(completion.Candidate(name, kind, (("../" + name, kind),) if here.peer else ()))
+    for p in peers(here, here.conn, text.removeprefix("../")) if here.conn else ():
+        forms = ((p.text, p.meta), *p.aliases)
+        up = tuple(("../" + t, m) for t, m in forms) if here.peer else ()
+        res.append(completion.Candidate(p.text, p.meta, p.aliases + up))
     for n, (c, _) in here.sess.connections.items():
         kind = type(c).__name__
         if here.conn is None:   # at the root, a bare name is a connection

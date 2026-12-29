@@ -1,5 +1,6 @@
 """Commands of a companion (MeshCore)."""
 import asyncio
+import math
 import random
 import time, datetime
 
@@ -50,6 +51,8 @@ async def node_discover(mc, session, timeout=5.0):
 
     timeout: seconds to wait for answers
     """
+    if not (isinstance(timeout, (int, float)) and 0 <= timeout < math.inf):   # before anything is sent
+        raise CmdError("timeout is a number of seconds, 0 or more", ERR_USAGE)
     tag = random.randint(1, 0xFFFFFFFF)
     source = session.name_of(mc)
     emit = session.emitter()   # the callback runs in another task: it must not look for the sink there
@@ -194,8 +197,14 @@ async def chan(mc, chan="0", text=""):
     chan: channel number or name
     text: text to send
     """
-    if chan.isnumeric():
+    if not text:   # the firmware would transmit an empty one
+        raise CmdError("chan needs a text to send", ERR_USAGE)
+
+    chan = str(chan)   # a json caller may give the number as such
+    if chan.isdecimal():
         nb = int(chan)
+        if nb > 255:   # one byte in the frame
+            raise CmdError("a channel number is 0 to 255", ERR_USAGE)
     else:
         c = await get_channel_by_name(mc, chan)
         nb = c['channel_idx']

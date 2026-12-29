@@ -5,7 +5,7 @@ from .. import kernel
 from ..helpers import line_parser
 from ..helpers.introspect import user_params
 
-SECRET_PARAMS = ("password", "pin")
+SECRET_PARAMS = ("password", "pin", "channel_key")
 # a line of a node's CLI that carries a secret
 SECRET_LINE = re.compile(r"\s*(password|login|set\s+\S*(password|secret|prv\.key|pwd|pin)\S*)\s", re.I)
 
@@ -27,7 +27,7 @@ def has_secret(words):
     return False
 
 def takes_secret(name):
-    """Whether one of our commands of that name, of any context, takes a password or a pin."""
+    """Whether one of our commands of that name, of any context, takes a password, a pin or a channel key."""
     return any(n == name.lower() and any(p.name in SECRET_PARAMS for p in user_params(command))
                for (_, n), command in kernel.COMMANDS.items())
 

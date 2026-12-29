@@ -137,6 +137,7 @@ async def go(here, name):
     if conn is not None:
         await enter_scope(sess, conn, peer_scope(sess.get(conn)[0], send))
     here.move(conn, peer, send)
+    sess.show_kept()   # of the chat entered
     return {"current": conn, "chat": peer} if peer else {"current": conn}
 
 def peers(here, conn, text=""):

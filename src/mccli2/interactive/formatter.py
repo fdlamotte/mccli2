@@ -88,6 +88,8 @@ FORMATTERS = {
     "msg": "empty",
     "chan": "empty",
     "preset_scope": "empty",
+    "preset_mute": r'if .preset_mutes then "muted presets: \(.preset_mutes | map(clean) | join(", "))" else empty end',
+    "preset_unmute": "empty",
     "CONTACT_MSG_RECV": r'src + (.name // .pubkey_prefix | clean | cyan) + (meta | if . != "" then " " + yellow else "" end) + ": " + (.text | clean)',
     "CHANNEL_MSG_RECV": r'src + (.channel_name // "#\(.channel_idx)" | clean | yellow) + (meta | if . != "" then " " + yellow else "" end) + ": " + (.text | clean)',
     # channel messages and adverts; the other packets are not shown

@@ -10,7 +10,7 @@ from prompt_toolkit.patch_stdout import patch_stdout
 from .. import kernel
 from ..backend_companion import scope_of
 from ..backend_mesh import MeshLink
-from . import config, formatter, navigation
+from . import config, formatter, navigation, unread
 from .completer import MeshCompleter, candidates
 from .process import process_line
 from .navigation import Here
@@ -65,7 +65,12 @@ async def begin(sess, devices=[], init=None, no_init=False):
     script = [] if no_init else config.init_lines(directory, init)   # first: a script asked for may be missing
     from . import commands
     here = navigation.here = Here(sess)
-    sess.on_connected = here.move
+    def enter(name):
+        here.move(name)
+        sess.show_kept()   # a room connected to may have been muted
+    sess.on_connected = enter
+    sess.hide = lambda mc, event: unread.keep(directory, here, mc, event)
+    sess.show_kept = lambda mc=None, source=None: unread.flush_all(directory, here, process_event, mc, source)
     def leave(names):
         if here.conn in names:
             here.move(None)
@@ -84,7 +89,7 @@ async def begin(sess, devices=[], init=None, no_init=False):
 
         while True:
             try:
-                line = await p_sess.prompt_async(lambda: prompt(here), refresh_interval=1)   # a path can change while we wait
+                line = await p_sess.prompt_async(lambda: unread.indicator(directory, here) + prompt(here), refresh_interval=1)   # a path can change while we wait
             except EOFError:        # ^D leaves the chat, then the program
                 if not here.peer:
                     break

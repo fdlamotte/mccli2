@@ -60,17 +60,19 @@ async def attach_companion(session, mc, name):
     """Makes `mc`, just connected, a connection of the session."""
     try:
         mc.preset_scopes = dict(session.preset_scopes)   # as they are now
+        mc.preset_mutes = set(session.preset_mutes)
         if session.reset_scope_on_connect:
             await backend_companion.set_flood_scope(mc, "")   # (a firmware without scopes answers an error)
         if session.preload_contacts:
             await mc.ensure_contacts()
             await backend_companion.get_channels(mc)
-        mc.receive = backend_companion.receiver(mc, lambda ev: session.emit(ev, name))
+        mc.receive = backend_companion.receiver(mc, lambda ev: None if session.hide(mc, ev) else session.emit(ev, name))
         for type in backend_companion.MESSAGES:   # always: any fetch may bring one
             mc.subscribe(type, mc.receive)
         on_login = backend_mesh.login_listener(mc, lambda ev: session.emit(ev, name))
         for type in (EventType.LOGIN_SUCCESS, EventType.LOGIN_FAILED):
             mc.subscribe(type, on_login)
+        session.show_kept(mc, name)   # first: older than what is waiting in the companion
         if session.sync_on_connect:   # before the automatic fetching, so they do not compete
             mc.synced = await backend_companion.sync(mc)
         await backend_companion.set_auto_fetch(mc, session.auto_message_fetching)

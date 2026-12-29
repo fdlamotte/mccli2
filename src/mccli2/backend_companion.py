@@ -280,6 +280,33 @@ def contact_scope_of(mc, contact):
     presets = getattr(mc, "preset_scopes", None)
     return presets.get(contact.get("adv_name", "").lower()) if isinstance(presets, dict) else None
 
+# Muting is ours, the companion knows nothing of it. As for scopes: set on a companion, else preset.
+# A chat is told by its key: ch<number> of a channel, first MIN_PREFIX hex digits of the key of a contact.
+
+def chat_key(message):
+    """The key of the chat a received message (its payload) belongs to, None if it does not tell."""
+    if "channel_idx" in message:
+        return f"ch{message['channel_idx']}"
+    return message.get("pubkey_prefix") or None
+
+def is_muted(mc, key):
+    own = getattr(mc, "mutes", None)
+    if isinstance(own, dict) and key in own:
+        return own[key]
+    presets = getattr(mc, "preset_mutes", None)
+    if not isinstance(presets, set) or not presets:
+        return False
+    if key.startswith("ch"):
+        name = next((c["channel_name"] for c in getattr(mc, "channels", []) if f"ch{c['channel_idx']}" == key), "")
+    else:
+        name = (mc.get_contact_by_key_prefix(key) or {}).get("adv_name", "")
+    return name.lower() in presets
+
+def set_muted(mc, key, muted):
+    if not isinstance(getattr(mc, "mutes", None), dict):
+        mc.mutes = {}
+    mc.mutes[key] = muted   # False is recorded too, whatever the preset says
+
 async def get_channels(mc):
     if hasattr(mc, 'channels'):
         return mc.channels

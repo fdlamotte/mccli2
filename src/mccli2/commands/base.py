@@ -30,6 +30,8 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
                 return await fn(link.mc, link.contact, *args, **kwargs)
             on_link.__signature__ = sig.replace(parameters=[inspect.Parameter("link", inspect.Parameter.POSITIONAL_OR_KEYWORD)] + extra)
             kernel.register(on_link, name=cmd_name, on=MeshLink, session=session, shorts=shorts, fallback=fallback, complete=complete)
+            if cmd_name.startswith("contact_"):   # the link is the contact: info for contact_info, as in a chat
+                kernel.COMMANDS.setdefault((MeshLink, cmd_name.removeprefix("contact_")), on_link)
 
             @functools.wraps(fn)
             async def on_mc(mc, node, *args, **kwargs):

@@ -43,12 +43,24 @@ List commands, or document one.
 - `name`: command ("/name" for root)
 - `of`: connection whose commands are meant (default: the root ones)
 
+### `preset_mute [name=None]`
+
+Mute a channel or contact on the companions connected from now on
+
+- `name`: channel or contact name; nothing lists the presets
+
 ### `preset_scope [name=None] [scope=None]`
 
 Scope of a channel or contact for the companions connected from now on
 
 - `name`: channel or contact name; nothing lists the presets
 - `scope`: scope name, * for unscoped, 0 removes the preset; nothing shows it
+
+### `preset_unmute [name=None]`
+
+Remove a mute preset
+
+- `name`: channel or contact name; nothing removes all the presets
 
 ### `scan [timeout=5.0] [kind=all]`
 
@@ -88,12 +100,24 @@ Send a message through a channel
 - `chan`: channel number or name
 - `text`: text to send
 
+### `channel_mute [channel=None]`
+
+Mute a channel on this companion: its messages are kept, and shown when unmuted or entered with `to`
+
+- `channel`: channel number or name; nothing lists the muted ones
+
 ### `channel_scope [channel=None] [scope=None]`
 
 Scope of a channel on this companion, applied when entering it with `to`
 
 - `channel`: channel number or name; nothing lists the scopes
 - `scope`: scope name, * for unscoped, 0 removes it; nothing shows it
+
+### `channel_unmute [channel=None]`
+
+Unmute a channel on this companion, and show the messages kept
+
+- `channel`: channel number or name; nothing unmutes all the channels
 
 ### `channels`
 
@@ -128,6 +152,12 @@ Short options: `-p` = `--password`, `-t` = `--timeout`, `-a` = `--nowait`
 
 Show a contact.
 
+### `contact_mute [node=None]`
+
+Mute a contact on this companion: its messages are kept, and shown when unmuted or on entering its chat with `to`
+
+- `node`: contact name; nothing lists the muted ones
+
 ### `contact_scope [node=None] [scope=None]`
 
 Scope of a contact on this companion, applied when entering its chat with `to`
@@ -144,6 +174,12 @@ The trace goes to a repeater or a room; for other contacts, it stops at the last
 - `toDest`: -d; go to the contact whatever its type (a sensor that repeats, for instance)
 
 Short options: `-d` = `--toDest`
+
+### `contact_unmute [node=None]`
+
+Unmute a contact on this companion, and show the messages kept
+
+- `node`: contact name; nothing unmutes all the contacts
 
 ### `contacts`
 

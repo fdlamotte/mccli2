@@ -12,7 +12,7 @@ from ..backend_mesh import MeshLink
 from ..helpers.json_tools import event_to_dict
 from ..backend_companion import connectables_of, resolve_contact
 from ..backend_companion import is_auto_fetching, set_auto_fetch, sync
-from ..backend_companion import set_flood_scope, contacts_of, contact_scope_of, get_channels, get_channel_by_name, channels_of
+from ..backend_companion import set_flood_scope, contacts_of, contact_scope_of, is_muted, set_muted, MIN_PREFIX, get_channels, get_channel_by_name, channels_of
 from .base import command
 from .contact import login
 
@@ -241,6 +241,14 @@ async def preset_scope(sess, name=None, scope=None):
         presets[name.lower()] = scope
     return {"name": name, "scope": presets.get(name.lower())}
 
+async def find_channel(mc, channel):
+    """The named channel of number or name `channel`."""
+    found = next((c for c in await get_channels(mc) if c["channel_name"] and
+                  (str(c["channel_idx"]) == channel or c["channel_name"].lower() == channel.lower())), None)
+    if found is None:
+        raise CmdError(f"Channel {channel} not found")
+    return found
+
 @command(on=MeshCore, complete={"channel": lambda ctx: channels_of(ctx.target)})
 async def channel_scope(mc, channel=None, scope=None):
     """
@@ -252,10 +260,7 @@ async def channel_scope(mc, channel=None, scope=None):
     channels = await get_channels(mc)
     if channel is None:
         return {"channel_scopes": {c["channel_name"]: c["scope"] for c in channels if "scope" in c}}
-    found = next((c for c in channels if c["channel_name"] and
-                  (str(c["channel_idx"]) == channel or c["channel_name"].lower() == channel.lower())), None)
-    if found is None:
-        raise CmdError(f"Channel {channel} not found")
+    found = await find_channel(mc, channel)
     if scope in ("0", ""):
         found.pop("scope", None)
     elif scope is not None:
@@ -279,3 +284,91 @@ async def contact_scope(mc, node=None, scope=None):
             mc.contact_scopes = {}
         mc.contact_scopes[contact["public_key"]] = "" if scope == "0" else scope
     return {"contact": contact["adv_name"], "scope": contact_scope_of(mc, contact)}
+
+@command(session=True, everywhere=True)
+async def preset_mute(sess, name=None):
+    """
+    Mute a channel or contact on the companions connected from now on
+
+    name: channel or contact name; nothing lists the presets
+    """
+    if name is None:
+        return {"preset_mutes": sorted(sess.preset_mutes)}
+    sess.preset_mutes.add(name.lower())
+    return {"name": name, "mute": "on"}
+
+@command(session=True, everywhere=True)
+async def preset_unmute(sess, name=None):
+    """
+    Remove a mute preset
+
+    name: channel or contact name; nothing removes all the presets
+    """
+    if name is None:
+        sess.preset_mutes.clear()
+        return {"preset_mutes": []}
+    sess.preset_mutes.discard(name.lower())
+    return {"name": name, "mute": "off"}
+
+async def muted_channels(mc):
+    return [c for c in await get_channels(mc) if c["channel_name"] and is_muted(mc, f"ch{c['channel_idx']}")]
+
+async def muted_contacts(mc):
+    await mc.ensure_contacts()
+    return [c for c in mc.contacts.values() if is_muted(mc, c["public_key"][:MIN_PREFIX])]
+
+@command(on=MeshCore, complete={"channel": lambda ctx: channels_of(ctx.target)})
+async def channel_mute(mc, channel=None):
+    """
+    Mute a channel on this companion: its messages are kept, and shown when unmuted or entered with `to`
+
+    channel: channel number or name; nothing lists the muted ones
+    """
+    if channel is None:
+        return {"channel_mutes": [c["channel_name"] for c in await muted_channels(mc)]}
+    found = await find_channel(mc, channel)
+    set_muted(mc, f"ch{found['channel_idx']}", True)
+    return {"channel": found["channel_name"], "mute": "on"}
+
+@command(on=MeshCore, session=True, complete={"channel": lambda ctx: channels_of(ctx.target)})
+async def channel_unmute(mc, sess, channel=None):
+    """
+    Unmute a channel on this companion, and show the messages kept
+
+    channel: channel number or name; nothing unmutes all the channels
+    """
+    found = await muted_channels(mc) if channel is None else [await find_channel(mc, channel)]
+    for c in found:
+        set_muted(mc, f"ch{c['channel_idx']}", False)
+    sess.show_kept()
+    if channel is None:
+        return {"channel_unmuted": [c["channel_name"] for c in found]}
+    return {"channel": found[0]["channel_name"], "mute": "off"}
+
+@command(on=MeshCore, complete={"node": lambda ctx: contacts_of(ctx.target, text=ctx.text)})
+async def contact_mute(mc, node=None):
+    """
+    Mute a contact on this companion: its messages are kept, and shown when unmuted or on entering its chat with `to`
+
+    node: contact name; nothing lists the muted ones
+    """
+    if node is None:
+        return {"contact_mutes": [c["adv_name"] for c in await muted_contacts(mc)]}
+    contact = await resolve_contact(mc, node)
+    set_muted(mc, contact["public_key"][:MIN_PREFIX], True)
+    return {"contact": contact["adv_name"], "mute": "on"}
+
+@command(on=MeshCore, session=True, complete={"node": lambda ctx: contacts_of(ctx.target, text=ctx.text)})
+async def contact_unmute(mc, sess, node=None):
+    """
+    Unmute a contact on this companion, and show the messages kept
+
+    node: contact name; nothing unmutes all the contacts
+    """
+    found = await muted_contacts(mc) if node is None else [await resolve_contact(mc, node)]
+    for c in found:
+        set_muted(mc, c["public_key"][:MIN_PREFIX], False)
+    sess.show_kept()
+    if node is None:
+        return {"contact_unmuted": [c["adv_name"] for c in found]}
+    return {"contact": found[0]["adv_name"], "mute": "off"}

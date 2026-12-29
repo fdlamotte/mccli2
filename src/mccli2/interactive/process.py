@@ -83,6 +83,7 @@ def cut_secret(line):
     return False
 
 def process_line(here, line):
+    """Runs a typed line; returns the task doing it, None if there is nothing to wait for."""
     sess = here.sess
     if here.moving:
         print("not sent: `to` is not done yet, type the line again once it is")
@@ -185,8 +186,7 @@ def process_line(here, line):
 
     if here.peer and not line.startswith(COMMAND_STARTS):
         text = line[1:] if line.startswith(" ") else line
-        sess.spawn(execute(sess, here.conn, {**here.send, "conn": here.conn, "text": text}, quiet=True))
-        return
+        return sess.spawn(execute(sess, here.conn, {**here.send, "conn": here.conn, "text": text}, quiet=True))
 
     try:
         if cut_secret(line):
@@ -209,4 +209,4 @@ def process_line(here, line):
         cmd["out"] = out
     moves = any(c["cmd"] == "to" for step in steps for c in step)
     here.moving = moves
-    sess.spawn(execute(sess, tag, cmd, moves=moves))
+    return sess.spawn(execute(sess, tag, cmd, moves=moves))

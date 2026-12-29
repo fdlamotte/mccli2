@@ -9,7 +9,7 @@ from prompt_toolkit.patch_stdout import patch_stdout
 
 from .. import kernel
 from ..backend_mesh import MeshLink
-from . import formatter
+from . import config, formatter
 from .completer import MeshCompleter, candidates
 from .process import process_line
 from .navigation import Here
@@ -19,11 +19,19 @@ async def select(title, text, values):
     async with in_terminal():   # the terminal is lent by the prompt, which is waiting for a line
         return await radiolist_dialog(title=title, text=text, values=values).run_async()
 
-async def startup(here, devices):
+async def run_script(here, lines):
+    """Runs lines as if typed, each one when the previous is done."""
+    for line in lines:
+        task = process_line(here, line)
+        if task:
+            await task
+
+async def startup(here, devices, script=()):
     """Async startup tasks."""
     sess = here.sess
     if sess.startup_scan:
         sess.emit_result(await kernel.run(sess, {"cmd": "scan"}))
+    await run_script(here, script)   # before the devices asked for are connected
     for d in devices:
         process_line(here, f"/connect {shlex.quote(d)}")   # a device name may hold spaces or operators
 
@@ -50,7 +58,9 @@ def prompt(here):
         text = f"{here.conn or '-'}/> "
     return formatter.printable(text).replace("\n", " ")   # names are chosen by other people
 
-async def begin(sess, devices=[]):
+async def begin(sess, devices=[], init=None, no_init=False):
+    directory = config.config_dir()
+    script = [] if no_init else config.init_lines(directory, init)   # first: a script asked for may be missing
     from . import navigation, commands
     here = navigation.here = Here(sess)
     sess.on_connected = here.move
@@ -65,9 +75,9 @@ async def begin(sess, devices=[]):
     sess.display_result = formatter.display_formatted
     sess.display = process_event
     sess.select = select
-    p_sess = PromptSession(completer=MeshCompleter(here, candidates))
+    p_sess = PromptSession(completer=MeshCompleter(here, candidates), history=config.open_history(directory))
     with patch_stdout(raw=True):
-        sess.spawn(startup(here, devices))
+        sess.spawn(startup(here, devices, script))
 
         while True:
             try:

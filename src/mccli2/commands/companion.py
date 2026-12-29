@@ -274,6 +274,11 @@ async def chan(mc, chan="0", text="", *, channel_key=None):
     if slot and not slot["channel_name"]:
         raise CmdError(f"channel {nb} is empty")
 
+    # the firmware sends "name: text", cuts it at MAX_TEXT_LEN bytes and still answers OK
+    room = 160 - len(((getattr(mc, "self_info", None) or {}).get("name") or "").encode()) - 2
+    if len(text.encode()) > room:
+        raise CmdError(f"message too long: {len(text.encode())} bytes, {room} fit on a channel", ERR_USAGE)
+
     return await mc.commands.send_chan_msg(nb, text)
 
 @command(on=MeshCore, shorts={"f":"flood"})

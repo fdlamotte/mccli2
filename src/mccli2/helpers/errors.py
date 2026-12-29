@@ -1,3 +1,8 @@
+import re
+
+# how the CLI of the firmware words a failure
+_CLI_ERROR = re.compile(r"Unknown command|unknown config|can't find|Error|ERR|Err\b|\?\?:|\(ERR")
+
 # Error codes: reported as "error_code" in results, and used as process exit code by the json frontend
 ERR_GENERIC = 1        # the command failed
 ERR_USAGE = 2          # malformed request: invalid json, unknown command, bad parameters
@@ -21,3 +26,9 @@ def error_code(res):
     if isinstance(res, list):
         return next((c for c in map(error_code, res) if c), 0)
     return res.get("error_code", 0) if isinstance(res, dict) and "error" in res else 0
+
+def cli_reply(reply):
+    """`reply`, what a CLI answered, unless it says the command failed."""
+    if _CLI_ERROR.match(reply):
+        raise CmdError(reply, ERR_DEVICE)
+    return reply

@@ -7,7 +7,7 @@ from meshcore.events import EventType
 from meshcore import MeshCore
 from meshcore.packets import AdvType
 
-from ..helpers.errors import CmdError, ERR_USAGE, ERR_NO_REPLY
+from ..helpers.errors import CmdError, ERR_USAGE, ERR_NO_REPLY, ERR_DEVICE, cli_reply
 from ..backend_mesh import MeshLink
 from ..helpers.json_tools import event_to_dict
 from ..backend_companion import connectables_of, resolve_contact
@@ -127,6 +127,10 @@ async def contact_trace(mc, contact, toDest=False):
 async def cli(mc, text):
     """Run a line in the companion's CLI (used for unknown commands)."""
     res = await mc.commands.run_cli_command(text)
+    if res.type == EventType.CLI_REPLY:
+        cli_reply(res.payload["text"])
+    elif res.type == EventType.ERROR and res.payload.get("error_code") == 1:   # ERR_CODE_UNSUPPORTED_CMD
+        raise CmdError("the companion firmware does not take CLI commands: it may be too old", ERR_DEVICE)
     return res
 
 @command(on=MeshCore, session=True, name="connect", shorts={"p":"password", "t":"timeout", "a":"nowait"},
@@ -148,15 +152,18 @@ async def mesh_connect(mc, session, node, name=None, password=None, timeout=0.0,
     link = MeshLink(mc, contact, gateway)
     session.add_connection(link, name, lock=session.connections[gateway][1])
     session.on_connected(name)
-    login_res = {"no_login": "already has path"}
+    login_res, failed = {"no_login": "already has path"}, {}
     if not link.has_path() or not password is None:
+        asked = password is not None
         if password is None:
             password = ""
         try:
             login_res = await login(mc, contact, password, timeout, nowait)
         except CmdError as e:
             login_res = {"no_login": f"error: {e}"}
-    return {"connected": name, "gateway": link.gateway, "login": login_res}
+            if asked:   # what was asked for did not happen
+                failed = {"error": str(e), "error_code": e.code}
+    return {"connected": name, "gateway": link.gateway, "login": login_res} | failed
 
 @command(on=MeshCore, shorts={'s': 'sync'})
 async def clock(mc, param=None, sync=False):

@@ -310,13 +310,22 @@ def set_muted(mc, key, muted):
 async def get_channels(mc):
     if hasattr(mc, 'channels'):
         return mc.channels
-    channels = []
+    channels, failures = [], 0
     defaults = getattr(mc, "preset_scopes", None)
     defaults = defaults if isinstance(defaults, dict) else {}
     while True:
         res = await mc.commands.get_channel(len(channels))
-        if res.type == EventType.ERROR:
-            break
+        if res.type == EventType.ERROR or res.payload.get("channel_idx") != len(channels):
+            # "not found" (or unsupported) ends the list; else it is a stray error or the reply to another question
+            if res.type == EventType.ERROR and res.payload.get("error_code") in (1, 2):
+                break
+            silent = res.payload.get("reason") == "no_event_received"
+            failures += 1
+            if silent or failures > 5:   # a list given up on is not kept
+                raise CmdError(f"could not read channel {len(channels)}", ERR_NO_REPLY if silent else ERR_DEVICE)
+            await asyncio.sleep(0.2)
+            continue
+        failures = 0
         info = res.payload
         info["channel_secret"] = info["channel_secret"].hex()
         if info["channel_name"].lower() in defaults:

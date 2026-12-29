@@ -40,7 +40,13 @@ async def find_peer(sess, conn, name):
         lock = contextlib.nullcontext()
     async with lock:
         # a channel is set up by the user, a contact name is whatever a node advertises: the channel wins
-        named = [c for c in await get_channels(mc) if c["channel_name"].lower() == name.lower()]
+        try:
+            channels = await get_channels(mc)
+        except CmdError:
+            if name.startswith("#"):   # only a channel is called that: not to be taken for a contact
+                raise
+            channels = []   # unreadable just now: a contact can still be talked to
+        named = [c for c in channels if c["channel_name"].lower() == name.lower()]
         if named:
             channel = next((c for c in named if c["channel_name"] == name), named[0])
             return channel["channel_name"], {"cmd": "chan", "chan": str(channel["channel_idx"])}

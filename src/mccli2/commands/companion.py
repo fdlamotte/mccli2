@@ -130,7 +130,7 @@ async def cli(mc, text):
     return res
 
 @command(on=MeshCore, session=True, name="connect", shorts={"p":"password"}, 
-         complete={"node": lambda ctx: connectables_of(ctx.target)})
+         complete={"node": lambda ctx: connectables_of(ctx.target, ctx.text)})
 async def mesh_connect(mc, session, node, name=None, password=None):
     """Connect to a repeater, room or sensor via the companion.
 

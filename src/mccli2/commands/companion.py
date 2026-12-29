@@ -84,16 +84,19 @@ async def trace(mc, path):
 
     tag = random.randint(1, 0xFFFFFFFF)
     answer = asyncio.create_task(   # listening before sending, so a fast answer is not missed
-        mc.wait_for_event(EventType.TRACE_DATA, attribute_filters={"tag": tag}))
+        mc.wait_for_event(EventType.TRACE_DATA, attribute_filters={"tag": tag}, timeout=600))   # the wait is bounded below, at most by these 10 minutes
     try:
         res = await mc.commands.send_trace(tag=tag, flags=flags, path=hashes)
         if res.is_error():
             return res
         wait = res.payload["suggested_timeout"] / 1000 * 1.2
         try:
-            return await asyncio.wait_for(answer, wait)
+            trace = await asyncio.wait_for(answer, wait)
         except asyncio.TimeoutError:
-            raise CmdError(f"timeout waiting trace for path {path}", ERR_NO_REPLY) from None
+            trace = None
+        if trace is None:   # no answer in the suggested time, or in the 10 minutes listened
+            raise CmdError(f"timeout waiting trace for path {path}", ERR_NO_REPLY)
+        return trace
     finally:
         answer.cancel()
 

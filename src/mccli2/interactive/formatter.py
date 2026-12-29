@@ -87,6 +87,7 @@ FORMATTERS = {
     "connect.error": '"could not connect: \\(.error | clean)"',
     "msg": "empty",
     "chan": "empty",
+    "preset_scope": "empty",
     "CONTACT_MSG_RECV": r'src + (.name // .pubkey_prefix | clean | cyan) + (meta | if . != "" then " " + yellow else "" end) + ": " + (.text | clean)',
     "CHANNEL_MSG_RECV": r'src + (.channel_name // "#\(.channel_idx)" | clean | yellow) + (meta | if . != "" then " " + yellow else "" end) + ": " + (.text | clean)',
     # channel messages and adverts; the other packets are not shown

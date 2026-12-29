@@ -90,6 +90,13 @@ FORMATTERS = {
     "preset_scope": "empty",
     "preset_mute": r'if .preset_mutes then "muted presets: \(.preset_mutes | map(clean) | join(", "))" else empty end',
     "preset_unmute": "empty",
+    # of a companion, or of each one (command of the session)
+    "unread": r'''
+        def block: src + "unread messages for \(.device | clean)"
+            + ([.unread[] | "\n \(.name | clean): \(.unread)"] | add // "\n no muted channel or contact");
+        if .companions == null then block
+        elif .companions == [] then "no companion connected"
+        else .companions[] | block end''',
     "CONTACT_MSG_RECV": r'src + (.name // .pubkey_prefix | clean | cyan) + (meta | if . != "" then " " + yellow else "" end) + ": " + (.text | clean)',
     "CHANNEL_MSG_RECV": r'src + (.channel_name // "#\(.channel_idx)" | clean | yellow) + (meta | if . != "" then " " + yellow else "" end) + ": " + (.text | clean)',
     # channel messages and adverts; the other packets are not shown

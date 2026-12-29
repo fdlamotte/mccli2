@@ -1,15 +1,17 @@
 """Muting: messages of muted chats are kept under the device name, shown when unmuted or entered.
 Run: PYTHONPATH=src python -m unittest discover tests"""
 import asyncio
+import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from meshcore import EventType
 from meshcore.events import Event
 
 from mccli2.commands.companion import channel_mute, channel_unmute, contact_mute, contact_unmute, preset_mute
-from mccli2.interactive import Here, commands, navigation, unread   # commands: registers `to`
+from mccli2.interactive import Here, commands, formatter, frontend, navigation, unread   # commands: registers `to`
 from mccli2.interactive.process import process_line
 
 from test_sec_contacts import contact, session
@@ -44,11 +46,11 @@ class Mute(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.keep(channel_message("second", 2)))
         self.assertTrue(self.keep(channel_message("first", 1)))
         self.assertTrue((self.dir / "My_Node.unread" / "ch1.jsonl").is_file())
-        self.assertEqual(unread.indicator(self.dir, self.here), "[2]")
+        self.assertEqual(frontend.prompt(self.here, self.dir), "cx(2)/> ")
         await channel_unmute(self.mc, self.sess, "1")
         self.assertEqual(self.texts(), ["first", "second"])
         self.assertEqual(self.shown[0]["source"], "cx")
-        self.assertEqual(unread.indicator(self.dir, self.here), "")
+        self.assertEqual(frontend.prompt(self.here, self.dir), "cx/> ")
 
     async def test_shown_on_entering_the_chat_and_while_in_it(self):
         await contact_mute(self.mc, "Alice")
@@ -70,7 +72,7 @@ class Mute(unittest.IsolatedAsyncioTestCase):
         await channel_mute(self.mc, "#test")
         self.keep(channel_message("one"))
         del self.mc.unread   # as after a restart
-        self.assertEqual(unread.indicator(self.dir, self.here), "[1]")
+        self.assertEqual(frontend.prompt(self.here, self.dir), "cx(1)/> ")
 
     async def test_typed(self):
         results = []
@@ -92,6 +94,34 @@ class Mute(unittest.IsolatedAsyncioTestCase):
         self.keep(contact_message("kept"))
         self.assertEqual((await contact_unmute(self.mc, self.sess))["contact_unmuted"], ["Alice"])
         self.assertEqual(self.texts(), ["kept"])
+
+    async def test_unread(self):
+        self.sess.kept_counts = lambda mc: unread.waiting(self.dir, self.here, mc)
+        await contact_mute(self.mc, "Alice")
+        await channel_mute(self.mc, "#test")
+        self.keep(channel_message("one"))
+        self.keep(channel_message("two", 2))
+        self.assertEqual((await commands.companion_unread(self.mc, self.sess))["unread"],
+                         [{"key": "ch1", "name": "#test", "unread": 2}, {"key": "a1" * 6, "name": "Alice", "unread": 0}])
+
+    async def test_unread_shown(self):
+        self.sess.kept_counts = lambda mc: unread.waiting(self.dir, self.here, mc)
+        other = session()[1]
+        other._self_info = {"name": "Other"}
+        other.channels = []
+        self.sess.add_connection(other, "cy")
+        await channel_mute(self.mc, "#test")
+        self.keep(channel_message("one"))
+        shown = []
+        self.sess.display_result = shown.append
+        for line in ("unread", "/unread"):
+            await process_line(self.here, line)
+        with patch("builtins.print") as printed:
+            for res in shown:
+                formatter.display_formatted(res)
+        plain = [re.sub("\x1b\\[[0-9;]*m", "", c.args[0]) for c in printed.call_args_list]
+        mine = "[cx] unread messages for My/Node\n #test: 1"
+        self.assertEqual(plain, [mine, mine + "\n[cy] unread messages for Other\n no muted channel or contact"])
 
 if __name__ == "__main__":
     unittest.main()

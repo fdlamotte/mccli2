@@ -58,6 +58,7 @@ class MeshSession:
         self.preset_mutes = set()   # names (lower case) of the channels and contacts muted on the next companions
         self.hide = lambda mc, event: False   # whether a frontend keeps this event of `mc` for later rather than show it
         self.show_kept = lambda mc=None, source=None: None   # show what was kept and is not to be hidden any more
+        self.kept_counts = lambda mc: {}   # {chat key: number of messages kept} of `mc`
         self.reset_scope_on_connect = False   # drop the scope left on a companion by whoever used it before
         self.sync_on_connect = False
         self.auto_message_fetching = False   # fetch messages as soon as a companion has some: for a frontend someone is reading

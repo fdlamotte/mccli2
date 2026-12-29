@@ -16,7 +16,7 @@ def config_dir():
     return Path.home() / ".mccli2"
 
 def holds_secret(line):
-    """Whether a typed line carries a password or a pin."""
+    """Whether a typed line carries a password, a pin or a channel key."""
     words = []
     for text, _, _, is_op in [*line_parser.tokenize(line)[0], (";", 0, 0, True)]:
         if not is_op:

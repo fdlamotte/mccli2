@@ -10,7 +10,7 @@ from meshcore.packets import AdvType
 from ..helpers.errors import CmdError, ERR_USAGE, ERR_NO_REPLY
 from ..backend_mesh import MeshLink
 from ..helpers.json_tools import event_to_dict
-from ..backend_companion import connectables_of, resolve_contact
+from ..backend_companion import connectables_of, load_contacts, resolve_contact
 from ..backend_companion import is_auto_fetching, set_auto_fetch, sync
 from ..backend_companion import set_flood_scope, contacts_of, contact_scope_of, get_channels, get_channel_by_name, channels_of
 from .base import command
@@ -41,8 +41,7 @@ async def auto_fetch(mc, state=None):
 @command(on=MeshCore)
 async def contacts(mc):
     """List contacts."""
-    await mc.ensure_contacts()
-    return {"contacts": mc.contacts}
+    return {"contacts": await load_contacts(mc)}
 
 @command(on=MeshCore, session=True)
 async def node_discover(mc, session, timeout=5.0):

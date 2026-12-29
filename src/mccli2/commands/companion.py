@@ -14,7 +14,7 @@ from ..backend_companion import connectables_of, resolve_contact
 from ..backend_companion import is_auto_fetching, set_auto_fetch, sync
 from ..backend_companion import get_channels, get_channel_by_name, channels_of
 from .base import command
-from .node import login
+from .contact import login
 
 @command(on=MeshCore)
 async def infos(mc):
@@ -153,7 +153,7 @@ async def mesh_connect(mc, session, node, name=None, password=None, timeout=0.0,
         if password is None:
             password = ""
         try:
-            login_res = await login(link, password, timeout, nowait)
+            login_res = await login(mc, contact, password, timeout, nowait)
         except CmdError as e:
             login_res = {"no_login": f"error: {e}"}
     return {"connected": name, "gateway": link.gateway, "login": login_res}

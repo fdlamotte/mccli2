@@ -138,6 +138,17 @@ Stop showing the events of a type.
 
 Show companion infos.
 
+### `login <node> [password=] [timeout=0.0] [nowait=False]`
+
+Log into a repeater, room or sensor.
+
+- `node`: contact name (companion only)
+- `password`: -p
+- `timeout`: -t; seconds to wait for the answer (0: what the companion suggests)
+- `nowait`: -a; only send the login: the answer is shown when it comes, until another login or request replaces it
+
+Short options: `-p` = `--password`, `-t` = `--timeout`, `-a` = `--nowait`
+
 ### `msg <node> <text>`
 
 Send a message.
@@ -198,8 +209,9 @@ Short options: `-d` = `--toDest`
 
 ### `login [password=] [timeout=0.0] [nowait=False]`
 
-Log into the node.
+Log into a repeater, room or sensor.
 
+- `node`: contact name (companion only)
 - `password`: -p
 - `timeout`: -t; seconds to wait for the answer (0: what the companion suggests)
 - `nowait`: -a; only send the login: the answer is shown when it comes, until another login or request replaces it

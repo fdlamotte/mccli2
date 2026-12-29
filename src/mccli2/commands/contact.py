@@ -51,6 +51,7 @@ async def login(mc, contact, password="", timeout=0.0, nowait=False):
     nowait: -a; only send the login: the answer is shown when it comes, until another login or request replaces it
     """
     link = MeshLink(mc, contact, None)   # no connection is made
+    password = "" if password is None else str(password)   # a json caller may give digits as a number
     if nowait:
         dropped = await link.send_login(password)
         return {"login": "sent", "node": link.contact["adv_name"], **({"dropped": dropped} if dropped else {})}

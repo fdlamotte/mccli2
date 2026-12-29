@@ -4,7 +4,7 @@ import asyncio
 import contextlib
 import io
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from mccli2 import kernel, commands
 from mccli2.backend_mesh import MeshLink
@@ -17,6 +17,11 @@ class Operators(unittest.IsolatedAsyncioTestCase):
         self.link = MeshLink.__new__(MeshLink)
         self.link.contact = {"adv_name": "rpt"}
         self.link.cmd, self.link.login = AsyncMock(return_value="OK"), AsyncMock()
+        self.link.mc = MagicMock()
+        self.link.contact["public_key"] = "a1" * 32
+        patcher = patch.object(MeshLink, "login", self.link.login)   # login makes its own link to the contact
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.sess = kernel.MeshSession()
         self.sess.add_connection(self.link, "rpt")
         self.sess.display_result = lambda res: None

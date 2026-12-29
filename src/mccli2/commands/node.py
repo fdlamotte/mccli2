@@ -4,20 +4,6 @@ from ..backend_serial import SerialLink
 from ..helpers.errors import CmdError, ERR_USAGE
 from .base import command
 
-@command(on=MeshLink, shorts={"p":"password", "t":"timeout", "a":"nowait"})
-async def login(link, password="", timeout=0.0, nowait=False):
-    """Log into the node.
-
-    password: -p
-    timeout: -t; seconds to wait for the answer (0: what the companion suggests)
-    nowait: -a; only send the login: the answer is shown when it comes, until another login or request replaces it
-    """
-    if nowait:
-        dropped = await link.send_login(password)
-        return {"login": "sent", "node": link.contact["adv_name"], **({"dropped": dropped} if dropped else {})}
-    await link.login(password, timeout)
-    return {"logged_in": link.contact["adv_name"]}
-
 @command(on=MeshLink)
 async def req_status(link):
     """Request node status."""

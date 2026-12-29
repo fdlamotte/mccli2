@@ -7,12 +7,15 @@ from meshcore import EventType
 from meshcore.events import Event
 
 from mccli2.backend_mesh import MeshLink, login_listener
-from mccli2.commands.node import login
+from mccli2.commands.contact import login
 from mccli2.helpers.errors import CmdError
 from mccli2.interactive import formatter
 
 def link(mc, key="a1", name="rep"):
     return MeshLink(mc, {"public_key": key * 32, "adv_name": name}, "cx")
+
+def node(mc, key="a1", name="rep"):
+    return mc, link(mc, key, name).contact
 
 def answer(type=EventType.LOGIN_SUCCESS, key="a1"):
     return Event(type, {"pubkey_prefix": key * 6})
@@ -26,13 +29,13 @@ class AsyncLogin(unittest.IsolatedAsyncioTestCase):
         self.listen = login_listener(self.mc, self.events.append)
 
     async def test_sent_then_answered(self):
-        self.assertEqual(await login(link(self.mc), "pw", nowait=True), {"login": "sent", "node": "rep"})
+        self.assertEqual(await login(*node(self.mc), "pw", nowait=True), {"login": "sent", "node": "rep"})
         self.listen(answer())
         self.assertEqual(self.events, [{"event": "login", "node": "rep", "ok": True, "is_admin": False}])
 
     async def test_second_login_drops_the_first(self):
-        await login(link(self.mc), nowait=True)
-        res = await login(link(self.mc, "b2", "other"), nowait=True)
+        await login(*node(self.mc), nowait=True)
+        res = await login(*node(self.mc, "b2", "other"), nowait=True)
         self.assertEqual(res["dropped"], "rep")
 
     async def test_waited_for_is_not_told_twice(self):

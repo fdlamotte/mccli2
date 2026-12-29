@@ -59,6 +59,9 @@ async def choose_target(session, kind):
 async def attach_companion(session, mc, name):
     """Makes `mc`, just connected, a connection of the session."""
     try:
+        mc.preset_scopes = dict(session.preset_scopes)   # as they are now
+        if session.reset_scope_on_connect:
+            await backend_companion.set_flood_scope(mc, "")   # (a firmware without scopes answers an error)
         if session.preload_contacts:
             await mc.ensure_contacts()
             await backend_companion.get_channels(mc)

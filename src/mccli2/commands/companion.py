@@ -12,7 +12,7 @@ from ..backend_mesh import MeshLink
 from ..helpers.json_tools import event_to_dict
 from ..backend_companion import connectables_of, resolve_contact
 from ..backend_companion import is_auto_fetching, set_auto_fetch, sync
-from ..backend_companion import get_channels, get_channel_by_name, channels_of
+from ..backend_companion import set_flood_scope, contacts_of, contact_scope_of, get_channels, get_channel_by_name, channels_of
 from .base import command
 from .contact import login
 
@@ -219,4 +219,63 @@ async def scope(mc, scope=None, force_unscoped=False):
     scope: scope name, 0 or nothing resets and * forces unscope msgs
     force_unscoped: same as *
     """
-    return await mc.commands.set_flood_scope(scope, force_unscoped)
+    res = await set_flood_scope(mc, scope, force_unscoped)
+    if res is not None and res.type != EventType.ERROR:
+        mc.base_scope = mc.current_scope
+    return res
+
+@command(session=True, everywhere=True)
+async def preset_scope(sess, name=None, scope=None):
+    """
+    Scope of a channel or contact for the companions connected from now on
+
+    name: channel or contact name; nothing lists the presets
+    scope: scope name, * for unscoped, 0 removes the preset; nothing shows it
+    """
+    presets = sess.preset_scopes
+    if name is None:
+        return {"preset_scopes": dict(presets)}
+    if scope in ("0", ""):
+        presets.pop(name.lower(), None)
+    elif scope is not None:
+        presets[name.lower()] = scope
+    return {"name": name, "scope": presets.get(name.lower())}
+
+@command(on=MeshCore, complete={"channel": lambda ctx: channels_of(ctx.target)})
+async def channel_scope(mc, channel=None, scope=None):
+    """
+    Scope of a channel on this companion, applied when entering it with `to`
+
+    channel: channel number or name; nothing lists the scopes
+    scope: scope name, * for unscoped, 0 removes it; nothing shows it
+    """
+    channels = await get_channels(mc)
+    if channel is None:
+        return {"channel_scopes": {c["channel_name"]: c["scope"] for c in channels if "scope" in c}}
+    found = next((c for c in channels if c["channel_name"] and
+                  (str(c["channel_idx"]) == channel or c["channel_name"].lower() == channel.lower())), None)
+    if found is None:
+        raise CmdError(f"Channel {channel} not found")
+    if scope in ("0", ""):
+        found.pop("scope", None)
+    elif scope is not None:
+        found["scope"] = scope
+    return {"channel": found["channel_name"], "scope": found.get("scope")}
+
+@command(on=MeshCore, complete={"node": lambda ctx: contacts_of(ctx.target, text=ctx.text)})
+async def contact_scope(mc, node=None, scope=None):
+    """
+    Scope of a contact on this companion, applied when entering its chat with `to`
+
+    node: contact name; nothing lists the scopes
+    scope: scope name, * for unscoped, 0 removes it; nothing shows it
+    """
+    if node is None:
+        await mc.ensure_contacts()
+        return {"contact_scopes": {c["adv_name"]: s for c in mc.contacts.values() if (s := contact_scope_of(mc, c))}}
+    contact = await resolve_contact(mc, node)
+    if scope is not None:   # "" records that there is none, whatever the preset says
+        if not isinstance(getattr(mc, "contact_scopes", None), dict):
+            mc.contact_scopes = {}
+        mc.contact_scopes[contact["public_key"]] = "" if scope == "0" else scope
+    return {"contact": contact["adv_name"], "scope": contact_scope_of(mc, contact)}

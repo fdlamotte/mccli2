@@ -2,12 +2,14 @@
 import contextlib
 from dataclasses import dataclass
 
-from meshcore import MeshCore
+from meshcore import MeshCore, EventType
 
-from ..backend_companion import contacts_of, channels_of, resolve_contact, get_channels, CONTACT_TYPES
+from ..backend_companion import contacts_of, channels_of, resolve_contact, get_channels, set_flood_scope, scope_of, contact_scope_of, CONTACT_TYPES
 from ..helpers import completion
-from ..helpers.errors import CmdError, ERR_NO_CONNECTION, ERR_USAGE
+from .formatter import printable
+from ..helpers.errors import CmdError, ERR_NO_CONNECTION, ERR_USAGE, ERR_DEVICE
 
+ERR_UNSUPPORTED = 1   # error code of the companion for a command it does not know
 REPEATER = next(t for t, n in CONTACT_TYPES.items() if n == "repeater")
 
 here = None
@@ -50,6 +52,49 @@ async def find_peer(sess, conn, name):
         except CmdError:
             return None
 
+def peer_scope(mc, send):
+    """The scope of the channel or contact `send` sends to, None if it has none."""
+    if send and send.get("cmd") == "msg":
+        contact = mc.contacts.get(send["node"])
+        return contact_scope_of(mc, contact) if contact else None
+    channel = channel_of(mc, send)
+    return channel.get("scope") if channel else None
+
+def channel_of(mc, send):
+    """The channel `send` sends to, None if it does not send to a channel."""
+    if not send or send.get("cmd") != "chan":
+        return None
+    return next((c for c in getattr(mc, "channels", []) if str(c["channel_idx"]) == send["chan"]), None)
+
+async def enter_scope(sess, conn, scope):
+    """Puts companion `conn` in the scope of the channel or contact entered; with None (nothing scoped), back in the
+    scope it was in before."""
+    if conn not in sess.connections:
+        return
+    mc, lock = sess.get(conn)
+    if not isinstance(mc, MeshCore) or getattr(mc, "no_scopes", None) is True:
+        return
+    current = scope_of(mc, "current_scope")
+    if scope is None and current is None:   # nothing was set from here: nothing to undo
+        return
+    wanted = scope_of(mc, "base_scope", "") if scope is None else scope
+    if wanted == current:
+        return
+    async with lock:
+        res = await set_flood_scope(mc, wanted)
+    if res is not None and res.type == EventType.ERROR and res.payload.get("error_code") == ERR_UNSUPPORTED:
+        mc.no_scopes = True
+        print(f"the firmware of {printable(conn)} has no scopes")
+    elif res is None or res.type == EventType.ERROR:
+        raise CmdError(f"could not set the scope of {conn}", ERR_DEVICE)
+
+async def leave_scope(sess, conn):
+    """enter_scope(None) for who is leaving: a failure is told, and does not keep them there."""
+    try:
+        await enter_scope(sess, conn, None)
+    except Exception as e:
+        print(printable(str(e)))
+
 def split_path(sess, path):
     """(connection, peer or None) of /connection[/peer]; both may hold slashes, the longest connection wins."""
     for conn in sorted(sess.connections, key=len, reverse=True):
@@ -87,6 +132,10 @@ async def go(here, name):
             hint = f": to /{peer}" if peer in sess.connections else ""
             raise CmdError(f"nobody called {peer!r} to talk to on {conn}{hint}", ERR_USAGE)
         peer, send = found
+    if here.conn != conn:
+        await leave_scope(sess, here.conn)
+    if conn is not None:
+        await enter_scope(sess, conn, peer_scope(sess.get(conn)[0], send))
     here.move(conn, peer, send)
     return {"current": conn, "chat": peer} if peer else {"current": conn}
 

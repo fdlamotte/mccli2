@@ -178,7 +178,16 @@ async def connect(session, addr=None, name=None, repeater=False, baud=DEFAULT_BA
     name = name or target.default_name()
     if name in session.connections:
         raise CmdError(f"{name} is already connected")
+    wanted = {name, (target.kind, target.address, target.port)}
+    if wanted & session.connecting:   # checking the session alone would let two through while they open
+        raise CmdError(f"{name} is already being connected")
+    session.connecting |= wanted
+    try:
+        return await open_target(session, target, name, repeater, baud, pin)
+    finally:
+        session.connecting -= wanted
 
+async def open_target(session, target, name, repeater, baud, pin):
     if target.kind == "serial":
         return await open_serial(session, target.address, name, baud, repeater)
     mc = await (open_tcp(target) if target.kind == "tcp" else backend_companion.connect_ble(target.address, None if pin is None else str(pin)))

@@ -178,6 +178,8 @@ async def open_sink(out):
         with contextlib.suppress(BrokenPipeError, ConnectionResetError):
             p.stdin.close()
         await asyncio.gather(p.wait(), show)
+    if p.returncode in (126, 127):   # the shell's own: not executable, not found (the results are lost)
+        raise CmdError(f"cannot run {out['pipe']!r}")
 
 def flat(res):
     """The result dicts of a result, in order: a list (of a seq or a par, nested or not) is flattened, None is dropped."""

@@ -69,6 +69,10 @@ Scan for what can be connected: BLE companions, TCP companions (mDNS), serial po
 - `timeout`: seconds (BLE and mDNS)
 - `kind`: all, ble, tcp, serial
 
+### `unread`
+
+The unread messages of all the companions.
+
 ## Companion commands
 
 Usable when the current connection is a MeshCore.
@@ -241,6 +245,10 @@ Short options: `-u` = `--force_unscoped`
 Trace a path, to get the SNR at each hop.
 
 - `path`: hashes of the repeaters, as 6a,61 or 6a61; append :1 (2 bytes) or :2 (4 bytes) to a path without commas
+
+### `unread`
+
+List the muted channels and contacts, with the number of messages not shown yet.
 
 ## Repeater, room and sensor commands
 

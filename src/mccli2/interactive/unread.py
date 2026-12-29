@@ -91,8 +91,6 @@ def flush_all(directory, here, show, mc=None, source=None):
     for companion, name in found:
         flush(directory, here, companion, name, show)
 
-def indicator(directory, here):
-    """[number of messages kept and hidden] for the prompt, "" if there is none."""
-    n = sum(v for c, _ in here.sess.connections.values() if isinstance(c, MeshCore)
-            for k, v in counts(directory, c).items() if hidden(here, c, k))
-    return f"[{n}]" if n else ""
+def waiting(directory, here, mc):
+    """{chat key: number of messages kept and hidden} of `mc`."""
+    return {k: v for k, v in counts(directory, mc).items() if v and hidden(here, mc, k)}

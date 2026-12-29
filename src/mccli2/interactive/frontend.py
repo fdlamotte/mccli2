@@ -47,17 +47,21 @@ def path_suffix(contact):
     step = 2 * (contact.get("out_path_hash_mode", 0) + 1)
     return "|" + ("".join(contact["out_path"][i * step:i * step + 2] for i in range(length)) or "0")
 
-def prompt(here):
+def prompt(here, directory=None):
+    """`directory`: where the messages of muted chats are kept, to tell how many the companion has."""
     con = here.sess.connections.get(here.conn, (None,))[0]
+    conn = here.conn
+    if directory and isinstance(con, MeshCore) and (n := sum(unread.waiting(directory, here, con).values())):
+        conn = f"{conn}({n})"
     if isinstance(con, MeshLink):
         contact = con.mc.get_contact_by_key_prefix(con.prefix) or con.contact
         text = f"{here.conn}{path_suffix(contact)}/> "
     elif here.peer:
         contact = con.contacts.get(here.send.get("node")) if isinstance(con, MeshCore) and here.send else None
         scope = scope_of(con, "current_scope")   # the one in force, shown if it is not the default of the device
-        text = f"{here.conn}/{here.peer}{path_suffix(contact)}{'|' + scope if scope else ''}> "
+        text = f"{conn}/{here.peer}{path_suffix(contact)}{'|' + scope if scope else ''}> "
     else:
-        text = f"{here.conn or '-'}/> "
+        text = f"{conn or '-'}/> "
     return formatter.printable(text).replace("\n", " ")   # names are chosen by other people
 
 async def begin(sess, devices=[], init=None, no_init=False):
@@ -71,6 +75,7 @@ async def begin(sess, devices=[], init=None, no_init=False):
     sess.on_connected = enter
     sess.hide = lambda mc, event: unread.keep(directory, here, mc, event)
     sess.show_kept = lambda mc=None, source=None: unread.flush_all(directory, here, process_event, mc, source)
+    sess.kept_counts = lambda mc: unread.waiting(directory, here, mc)
     def leave(names):
         if here.conn in names:
             here.move(None)
@@ -89,7 +94,7 @@ async def begin(sess, devices=[], init=None, no_init=False):
 
         while True:
             try:
-                line = await p_sess.prompt_async(lambda: unread.indicator(directory, here) + prompt(here), refresh_interval=1)   # a path can change while we wait
+                line = await p_sess.prompt_async(lambda: prompt(here, directory), refresh_interval=1)   # a path can change while we wait
             except EOFError:        # ^D leaves the chat, then the program
                 if not here.peer:
                     break

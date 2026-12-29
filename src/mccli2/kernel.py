@@ -72,6 +72,7 @@ class MeshSession:
         t = asyncio.create_task(coro)
         self.tasks.add(t)                            # keep a reference
         t.add_done_callback(self.tasks.discard)
+        return t
 
     def add_connection(self, con, name, lock=None):
         self.connections[name] = (con, lock or asyncio.Lock())

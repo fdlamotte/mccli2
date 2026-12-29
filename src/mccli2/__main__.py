@@ -13,6 +13,9 @@ async def main(argv):
     parser.add_argument("-c", "--command", dest="json_string", default=None)
     parser.add_argument("-j", "--json", dest="json_stdin", action="store_true")
     parser.add_argument("-S", "--scan", dest="scan", action="store_true")   # scan at startup, before connecting the devices
+    init = parser.add_mutually_exclusive_group()   # the script run at startup (interactive mode)
+    init.add_argument("-i", "--init", dest="init", default=None)   # this one rather than the init file
+    init.add_argument("--no-init", dest="no_init", action="store_true")
     parser.add_argument("--makedoc", action="store_true")   # markdown documentation of the commands, then exit
 
     args, argv = parser.parse_known_args(argv)
@@ -29,7 +32,7 @@ async def main(argv):
         json_string = args.json_string if args.json_string else sys.stdin.read() if args.json_stdin else None
     
         if json_string is None:
-            await interactive.begin(sess, args.devices)
+            await interactive.begin(sess, args.devices, args.init, args.no_init)
         else:
             code = await frontend_json.begin(sess, args.devices)
             if not code:  # no commands on a session that is not the one asked for

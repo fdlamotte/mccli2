@@ -129,14 +129,16 @@ async def cli(mc, text):
     res = await mc.commands.run_cli_command(text)
     return res
 
-@command(on=MeshCore, session=True, name="connect", shorts={"p":"password"}, 
+@command(on=MeshCore, session=True, name="connect", shorts={"p":"password", "t":"timeout", "a":"nowait"},
          complete={"node": lambda ctx: connectables_of(ctx.target, ctx.text)})
-async def mesh_connect(mc, session, node, name=None, password=None):
+async def mesh_connect(mc, session, node, name=None, password=None, timeout=0.0, nowait=False):
     """Connect to a repeater, room or sensor via the companion.
 
     node: contact name
     name: connection name (default: node)
     password: -p; a login is made if there is no path or a password
+    timeout: -t; seconds to wait for the answer to the login (0: what the companion suggests)
+    nowait: -a; do not wait for the answer to the login, it is shown when it comes
     """
     gateway = session.name_of(mc)
     contact = await resolve_contact(mc, node)
@@ -151,7 +153,7 @@ async def mesh_connect(mc, session, node, name=None, password=None):
         if password is None:
             password = ""
         try:
-            login_res = await login(link, password)
+            login_res = await login(link, password, timeout, nowait)
         except CmdError as e:
             login_res = {"no_login": f"error: {e}"}
     return {"connected": name, "gateway": link.gateway, "login": login_res}

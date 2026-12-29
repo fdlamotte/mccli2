@@ -1,12 +1,14 @@
 """The prompt."""
 import shlex
 
+from meshcore import MeshCore
 from prompt_toolkit import PromptSession
 from prompt_toolkit.application import in_terminal
 from prompt_toolkit.shortcuts import radiolist_dialog
 from prompt_toolkit.patch_stdout import patch_stdout
 
 from .. import kernel
+from ..backend_mesh import MeshLink
 from . import formatter
 from .completer import MeshCompleter, candidates
 from .process import process_line
@@ -28,8 +30,24 @@ async def startup(here, devices):
 def process_event(res):
     formatter.display_formatted(res)
 
+def path_suffix(contact):
+    """|path of a contact, as meshcore-cli shows it (first byte of each hop, |0 if direct); "" when flooding."""
+    length = contact.get("out_path_len", -1) if contact else -1
+    if length < 0:
+        return ""
+    step = 2 * (contact.get("out_path_hash_mode", 0) + 1)
+    return "|" + ("".join(contact["out_path"][i * step:i * step + 2] for i in range(length)) or "0")
+
 def prompt(here):
-    text = f"{here.conn}/{here.peer}> " if here.peer else f"{here.conn or '-'}/> "
+    con = here.sess.connections.get(here.conn, (None,))[0]
+    if isinstance(con, MeshLink):
+        contact = con.mc.get_contact_by_key_prefix(con.prefix) or con.contact
+        text = f"{here.conn}{path_suffix(contact)}/> "
+    elif here.peer:
+        contact = con.contacts.get(here.send.get("node")) if isinstance(con, MeshCore) and here.send else None
+        text = f"{here.conn}/{here.peer}{path_suffix(contact)}> "
+    else:
+        text = f"{here.conn or '-'}/> "
     return formatter.printable(text).replace("\n", " ")   # names are chosen by other people
 
 async def begin(sess, devices=[]):
@@ -53,7 +71,7 @@ async def begin(sess, devices=[]):
 
         while True:
             try:
-                line = await p_sess.prompt_async(lambda: prompt(here))
+                line = await p_sess.prompt_async(lambda: prompt(here), refresh_interval=1)   # a path can change while we wait
             except EOFError:        # ^D leaves the chat, then the program
                 if not here.peer:
                     break

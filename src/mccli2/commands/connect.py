@@ -6,7 +6,7 @@ import ipaddress
 from meshcore.events import EventType
 
 from ..helpers.errors import CmdError, ERR_CONNECT, ERR_DEVICE, ERR_USAGE
-from .. import backend_companion, backend_serial
+from .. import backend_companion, backend_mesh, backend_serial
 from ..backend_serial import SerialLink
 from ..backend_companion import DEFAULT_BAUD
 from ..helpers import targets
@@ -65,6 +65,9 @@ async def attach_companion(session, mc, name):
         mc.receive = backend_companion.receiver(mc, lambda ev: session.emit(ev, name))
         for type in backend_companion.MESSAGES:   # always: any fetch may bring one
             mc.subscribe(type, mc.receive)
+        on_login = backend_mesh.login_listener(mc, lambda ev: session.emit(ev, name))
+        for type in (EventType.LOGIN_SUCCESS, EventType.LOGIN_FAILED):
+            mc.subscribe(type, on_login)
         if session.sync_on_connect:   # before the automatic fetching, so they do not compete
             mc.synced = await backend_companion.sync(mc)
         await backend_companion.set_auto_fetch(mc, session.auto_message_fetching)

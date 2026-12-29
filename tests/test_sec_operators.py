@@ -60,9 +60,9 @@ class Operators(unittest.IsolatedAsyncioTestCase):
         await self.type('cmd "password abc;def"')
         self.link.cmd.assert_awaited_once_with("password abc;def")
         await self.type("login -p'abc;def'")
-        self.link.login.assert_awaited_once_with("abc;def")
+        self.link.login.assert_awaited_once_with("abc;def", 0.0)
         await self.type("login abc ; clock")
-        self.assertEqual(self.link.login.await_args.args, ("abc",))
+        self.assertEqual(self.link.login.await_args.args, ("abc", 0.0))
         self.link.cmd.assert_awaited_with("clock")
 
     def test_other_lines_are_not_refused(self):

@@ -71,7 +71,14 @@ FORMATTERS = {
         r' | add // " nothing found")'),
     "connect": (r'src + "connected to \(.connected | clean)"'
         r' + if .gateway then " via \(.gateway | clean)" else "" end'
+        r' + if .login.login == "sent" then " (login sent)" else "" end'
+        r' + if .login.dropped then " (no longer waiting for \(.login.dropped | clean))" else "" end'
         r' + if .login.no_login then " (no login: \(.login.no_login | clean))" else "" end'),
+    # the event of an answer, and the results of the login command
+    "login": (r'src + if .event then (if .ok then "\(.node | clean): logged in" + (if .is_admin then " (admin)" else "" end)'
+        r' else "\(.node | clean): login refused" | red end)'
+        r' elif .logged_in then "logged in: \(.logged_in | clean)"'
+        r' else "login sent to \(.node | clean)" + if .dropped then " (no longer waiting for \(.dropped | clean))" else "" end end'),
     "disconnect": r'src + "disconnected: \(.disconnected | map(clean) | join(", "))"',
     "disconnected": r'src + ("connection lost (\(.reason | clean)): \(.closed | map(clean) | join(", "))" | red)',
     "cmd": r'src + (.text)',

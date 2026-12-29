@@ -98,15 +98,17 @@ param(optional): time value or sync
 
 Short options: `-s` = `--sync`
 
-### `connect <node> [name=None] [password=None]`
+### `connect <node> [name=None] [password=None] [timeout=0.0] [nowait=False]`
 
 Connect to a repeater, room or sensor via the companion.
 
 - `node`: contact name
 - `name`: connection name (default: node)
 - `password`: -p; a login is made if there is no path or a password
+- `timeout`: -t; seconds to wait for the answer to the login (0: what the companion suggests)
+- `nowait`: -a; do not wait for the answer to the login, it is shown when it comes
 
-Short options: `-p` = `--password`
+Short options: `-p` = `--password`, `-t` = `--timeout`, `-a` = `--nowait`
 
 ### `contact_info <node>`
 
@@ -194,13 +196,15 @@ The trace goes to a repeater or a room; for other contacts, it stops at the last
 
 Short options: `-d` = `--toDest`
 
-### `login [password=]`
+### `login [password=] [timeout=0.0] [nowait=False]`
 
 Log into the node.
 
 - `password`: -p
+- `timeout`: -t; seconds to wait for the answer (0: what the companion suggests)
+- `nowait`: -a; only send the login: the answer is shown when it comes, until another login or request replaces it
 
-Short options: `-p` = `--password`
+Short options: `-p` = `--password`, `-t` = `--timeout`, `-a` = `--nowait`
 
 ### `msg <text>`
 

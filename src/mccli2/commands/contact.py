@@ -14,18 +14,18 @@ CONTACT_FLAG_BITS = {
     "starred": 0x01,
     "favorite": 0x01,
     "favourite": 0x01,
-    "tel_base": 0x02,
-    "tel_loc": 0x04,
-    "tel_env": 0x08,
+    "telem_base": 0x02,
+    "telem_loc": 0x04,
+    "telem_env": 0x08,
     "remote_cli": 0x10,
 }
-CONTACT_FLAG_CANONICAL = ("starred", "tel_base", "tel_loc", "tel_env", "remote_cli")
-CONTACT_WRITABLE = {
-    "adv_name": str,
-    "adv_lat": float,
-    "adv_lon": float,
-    "flags": lambda value: _int_value(value),
-    "last_advert": lambda value: _int_value(value),
+CONTACT_FLAG_CANONICAL = ("starred", "telem_base", "telem_loc", "telem_env", "remote_cli")
+CONTACT_WRITABLE = {   # the limits are those of the fields of the frame
+    "adv_name": lambda value: _name_value(value),
+    "adv_lat": lambda value: _in_range(float(value), -90, 90),
+    "adv_lon": lambda value: _in_range(float(value), -180, 180),
+    "flags": lambda value: _in_range(_int_value(value), 0, 0xff),
+    "last_advert": lambda value: _in_range(_int_value(value), 0, 0xffffffff),
 }
 CONTACT_READ_ONLY = {
     "public_key", "type", "out_path", "out_path_len", "out_path_hash_mode", "lastmod",
@@ -35,6 +35,17 @@ def _int_value(value):
     if not isinstance(value, str):
         return int(value)
     return int(value, 16 if value.lower().startswith("0x") else 10)
+
+def _in_range(value, low, high):
+    if not low <= value <= high:   # false for nan too
+        raise ValueError
+    return value
+
+def _name_value(value):
+    value = str(value)
+    if len(value.encode()) > 31:
+        raise ValueError
+    return value
 
 def _flag_bits(flags):
     return {name: bool(flags & CONTACT_FLAG_BITS[name]) for name in CONTACT_FLAG_CANONICAL}

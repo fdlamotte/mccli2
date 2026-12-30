@@ -1,19 +1,14 @@
 """A typed line: a message of the chat, or commands to run."""
-import inspect
-import re
 
 from .. import kernel
-from ..helpers import line_parser
 from ..helpers.introspect import user_params
+from ..helpers.options import make_opts, make_params
 from ..helpers.line_parser import parse_line, split_word, after_first_word
 from .formatter import printable
+from .secret_lines import cut_secret, takes_secret
 
 PREFIXES = ("./", "../")   # here, one level up
 COMMAND_STARTS = ("/", "to ") + PREFIXES
-
-SECRET_PARAMS = ("password", "pin")
-# a line of a node's CLI that carries a secret
-SECRET_LINE = re.compile(r"\s*(password|login|set\s+\S*(password|secret|prv\.key|pwd|pin)\S*)\s", re.I)
 
 # one reading of ./ and ../ for execution and completion
 def resolve(here, word):
@@ -56,101 +51,12 @@ def unprefix(here, text, words):
         raise ValueError(f"not a command here: {head}")
     return level, text.replace(head, name, 1), [name, *words[1:]]
 
-def has_secret(words):
-    """Whether the words of one command reach a secret: of a CLI line, or of a parameter of a registered command."""
-    words = ["_" if set(w) & set(line_parser.WHITESPACE) else w for w in words]   # a quoted text is not a name
-    words[0] = words[0].rpartition("/")[2]   # without /node/, ./ or ../
-    if words[0].lower() in ("cmd", "cli"):   # what follows is the CLI line
-        words = words[1:]
-    if SECRET_LINE.match(" ".join(words) + " "):
-        return True
-    for (_, name), command in kernel.COMMANDS.items():   # of any context: the line is not resolved yet
-        if words and name == words[0].lower():
-            for i, p in enumerate(user_params(command)):
-                if p.name in SECRET_PARAMS:
-                    options = ("--" + p.name, *("-" + s for s, n in command.shorts.items() if n == p.name))
-                    if len(words) > i or any(w.startswith(options) for w in words):
-                        return True
-    return False
-
-def takes_secret(name):
-    """Whether one of our commands of that name, of any context, takes a password or a pin."""
-    return any(n == name.lower() and any(p.name in SECRET_PARAMS for p in user_params(command))
-               for (_, n), command in kernel.COMMANDS.items())
-
-def cut_secret(line):
-    """Whether an operator, glued to what is before or after it, is in a command that reaches a secret."""
-    words = []
-    for text, start, end, is_op in line_parser.tokenize(line)[0]:
-        if not is_op:
-            words.append(text)
-            continue
-        if words and (line[start - 1:start].strip() or line[end:end + 1].strip()) and has_secret(words):
-            return True
-        if text not in ";&":
-            break   # what follows is for the shell
-        words = []
-    return False
-
 def process_line(here, line):
     """Runs a typed line; returns the task doing it, None if there is nothing to wait for."""
     sess = here.sess
     if here.moving:
         print("not sent: `to` is not done yet, type the line again once it is")
         return
-
-    def cast_value(p, val):
-        if p and isinstance(p.default, bool):
-            return val if isinstance(val, bool) else val.lower() in ("true", "1", "yes", "on")
-        return type(p.default)(val) if p and isinstance(p.default, (int, float)) else val
-
-    def make_opts(cmd, args):
-        opts = {}
-        signature = dict(inspect.signature(cmd).parameters)
-        pos_args = []
-
-        def default_when_empty(p):
-            return True if (p and isinstance(p.default, bool)) else ""
-
-        def no_value(p, option, i, glued):
-            """An option that takes a value, given none and followed by a word: that word was meant for it."""
-            if p and not isinstance(p.default, bool) and i + 1 < len(args) and not args[i + 1].startswith("-"):
-                raise ValueError(f"{option} takes its value glued to it: {option}{glued}VALUE")
-
-        for i, a in enumerate(args):
-            if a.startswith("--"):
-                if "=" in a:
-                    n, val = a[2:].split("=", 1)
-                else:
-                    n = a[2:]
-                    no_value(signature.get(n), a, i, "=")
-                    val = default_when_empty(signature.get(n))
-                opts[n] = cast_value(signature.get(n), val)
-            elif a.startswith("-") and len(a) > 1:
-                n = cmd.shorts.get(a[1], a[1])
-                if len(a) == 2:
-                    no_value(signature.get(n), a, i, "")
-                val = a[2:] if len(a) > 2 else default_when_empty(signature.get(n))
-                opts[n] = cast_value(signature.get(n), val)
-            else:
-                pos_args.append(a)
-
-        return pos_args, opts
-
-    def make_params(cmd, args, opts, conn):
-        params = {}
-        if cmd.on:
-            params["conn"] = conn
-
-        remain = list(args)
-        for p in user_params(cmd):   # each word goes to the next parameter no option has filled
-            if remain and p.name not in opts:
-                params[p.name] = cast_value(p, remain.pop(0))
-        if remain:   # for the command that asks for them, with a keyword-only `remain` parameter
-            if "remain" not in inspect.signature(cmd).parameters:
-                raise ValueError(f"unexpected arguments: {' '.join(remain)}")
-            params["remain"] = remain
-        return params
 
     def parse_cmd(name, command, words, node, conn):
         cmd = {"cmd": name}
@@ -163,7 +69,7 @@ def process_line(here, line):
             cmd[command.conn_param] = conn
         return cmd | {"source": cmd.get("conn") or "-"}   # the result says where it comes from: the connection, "-" for the session's own commands
 
-    async def execute(sess, tag, cmd, quiet=False, moves=False):
+    async def execute(tag, cmd, quiet=False, moves=False):
         try:
             for res in kernel.flat(await kernel.run(sess, cmd)):   # none if sent to the sink of the command
                 if quiet and not kernel.error_code(res):   # a message sent: the line typed is there to show it
@@ -198,7 +104,7 @@ def process_line(here, line):
 
     if here.peer and not line.startswith(COMMAND_STARTS):
         text = line[1:] if line.startswith(" ") else line
-        return sess.spawn(execute(sess, here.conn, {**here.send, "conn": here.conn, "text": text}, quiet=True))
+        return sess.spawn(execute(here.conn, {**here.send, "conn": here.conn, "text": text}, quiet=True))
 
     try:
         if cut_secret(line):
@@ -214,11 +120,9 @@ def process_line(here, line):
         print(printable(str(e)))   # it can name the peer of the chat
         return
     tag = steps[0][0]["source"]   # for what comes without one, an error of the sink for instance
-    if out:
-        out = {**out, "source": tag}
     cmd = {"seq": [{"par": step} for step in steps]}
     if out:
-        cmd["out"] = out
-    moves = any(c["cmd"] == "to" for step in steps for c in step)
+        cmd["out"] = {**out, "source": tag}
+    moves = cmds[-1]["cmd"] == "to"
     here.moving = moves
-    return sess.spawn(execute(sess, tag, cmd, moves=moves))
+    return sess.spawn(execute(tag, cmd, moves=moves))

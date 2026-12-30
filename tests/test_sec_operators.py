@@ -10,7 +10,7 @@ from mccli2 import kernel, commands
 from mccli2.backend_mesh import MeshLink
 from mccli2.interactive import commands as interactive_commands, navigation
 from mccli2.interactive import process_line, Here
-from mccli2.interactive.process import cut_secret
+from mccli2.interactive.secret_lines import cut_secret
 
 class Operators(unittest.IsolatedAsyncioTestCase):
     def setUp(self):

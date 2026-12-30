@@ -3,6 +3,7 @@ Run: PYTHONPATH=src python -m unittest discover tests"""
 import unittest
 from unittest.mock import AsyncMock
 
+from prompt_toolkit.formatted_text import ANSI, to_plain_text
 from meshcore import MeshCore
 from meshcore.events import Event, EventType
 
@@ -10,6 +11,10 @@ from mccli2 import kernel, commands
 
 def contact(name, key, type=1):
     return {"adv_name": name, "type": type, "public_key": (key * 64)[:64], "out_path": "", "out_path_len": 0, "out_path_hash_mode": 0}
+
+def plain(text):
+    """A text as read on a terminal: without its colors."""
+    return to_plain_text(ANSI(text))
 
 def session(*contacts):
     mc = MeshCore.__new__(MeshCore)   # no radio: only what the commands use

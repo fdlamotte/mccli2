@@ -7,9 +7,9 @@ from meshcore import EventType
 from meshcore.events import Event
 
 from mccli2.commands.companion import channel_scope, contact_scope, preset_scope, scope
-from mccli2.interactive import Here, frontend, navigation
+from mccli2.interactive import Here, navigation, prompt
 
-from test_sec_contacts import contact, session
+from test_sec_contacts import contact, plain, session
 
 class Scopes(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
@@ -21,7 +21,7 @@ class Scopes(unittest.IsolatedAsyncioTestCase):
 
     async def test_to_applies_and_resets(self):
         await navigation.go(self.here, "#test")
-        self.assertEqual(frontend.prompt(self.here), "cx/#test|fr> ")
+        self.assertEqual(plain(prompt.render(self.here)), "cx/#test|fr> ")
         await navigation.go(self.here, "../Alice")
         await navigation.go(self.here, "../Public")
         self.assertEqual(self.set.await_args_list, [call("fr"), call("")])

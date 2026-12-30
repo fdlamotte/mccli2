@@ -4,7 +4,7 @@ from meshcore import MeshCore
 from ..backend_companion import MIN_PREFIX, get_channels
 from ..commands.base import command
 from ..commands.companion import muted_channels, muted_contacts
-from . import navigation
+from . import navigation, prompt
 from .formatter import add_formatter, remove_formatter
 from ..helpers.errors import CmdError
 
@@ -69,3 +69,23 @@ async def session_unread(sess):
             async with lock:
                 res.append({"source": name, **await unread_of(mc, sess)})
     return {"companions": res}
+
+@command(session=True, everywhere=True, shorts={"d": "delete"})
+async def set_prompt(sess, script=None, delete=False):
+    """Set the prompt, as a jq script.
+
+    script: gives the text from: conn, type (companion, link or serial), device, gateway, peer, chat (contact or channel), companion (the connection gone through), target (who is talked to: the peer, or the node of a link), kind (client, repeater, room, sensor or channel), contact, channel, path, scope, unread, total_unread; colors as for formatter; helpers: route, scoped, waiting (|path, |scope, (unread), empty if none), tint(kind), colored(text) by the kind of the target; nothing shows the current one
+    delete: -d; go back to the default prompt
+    """
+    if delete:
+        sess.prompt = None
+    elif script is None:
+        return {"prompt": sess.prompt[0] if sess.prompt else prompt.DEFAULT}
+    else:
+        try:
+            fn = prompt.compiled(script)
+            fn(prompt.data(navigation.here))   # an error of the script is better told now
+        except Exception as e:
+            raise CmdError(f"bad prompt: {e}")
+        sess.prompt = (script, fn)
+    return {"status": "ok"}

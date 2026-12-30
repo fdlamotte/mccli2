@@ -7,11 +7,12 @@ from meshcore import EventType
 
 from mccli2 import kernel
 from mccli2.backend_mesh import MeshLink
-from mccli2.interactive import Here, frontend
+from mccli2.interactive import Here, prompt
 
 def contact(**kw):
     return {"public_key": "a1" * 32, "adv_name": "rep", "out_path": "", "out_path_len": -1,
             "out_path_hash_mode": 0, **kw}
+from test_sec_contacts import plain
 
 class Login(unittest.IsolatedAsyncioTestCase):
     async def test_timeout(self):
@@ -23,15 +24,15 @@ class Login(unittest.IsolatedAsyncioTestCase):
 
 class Prompt(unittest.TestCase):
     def test_path(self):
-        self.assertEqual(frontend.path_suffix(contact()), "")
-        self.assertEqual(frontend.path_suffix(contact(out_path_len=0)), "|0")
-        self.assertEqual(frontend.path_suffix(contact(out_path="b2c3d4e5", out_path_len=2, out_path_hash_mode=1)), "|b2d4")
+        self.assertEqual(prompt.path_of(contact()), None)
+        self.assertEqual(prompt.path_of(contact(out_path_len=0)), "0")
+        self.assertEqual(prompt.path_of(contact(out_path="b2c3d4e5", out_path_len=2, out_path_hash_mode=1)), "b2d4")
 
     def test_link(self):
         mc, sess = MagicMock(), kernel.MeshSession()
         mc.get_contact_by_key_prefix.return_value = contact(out_path="b2", out_path_len=1)
         sess.add_connection(MeshLink(mc, contact(), "cx"), "rep")
-        self.assertEqual(frontend.prompt(Here(sess, "rep")), "rep|b2/> ")
+        self.assertEqual(plain(prompt.render(Here(sess, "rep"))), "rep|b2> ")
 
 if __name__ == "__main__":
     unittest.main()

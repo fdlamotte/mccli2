@@ -6,7 +6,7 @@ import io
 import unittest
 
 from mccli2 import kernel, commands
-from mccli2.interactive import commands as interactive_commands, frontend, navigation
+from mccli2.interactive import commands as interactive_commands, navigation, prompt
 from mccli2.interactive import process_line, formatter, Here
 
 CLIPBOARD = "\x1b]52;c;ZXZpbA==\x07"   # OSC 52: writes the clipboard
@@ -48,7 +48,9 @@ class Terminal(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(shown({"req": {"cmd": "login"}, "error": "login to a\n[cx] bob: forged refused"}).count("\n"), 1)
 
     def test_prompt(self):
-        out = frontend.prompt(Here(kernel.MeshSession(), "cx", f"a\nb{EVIL}"))
+        sess = kernel.MeshSession()
+        sess.prompt = ("", prompt.compiled(r'"\(.conn)/\(.peer)> "'))   # no colors of its own: any escape would be theirs
+        out = prompt.render(Here(sess, "cx", f"a\nb{EVIL}"))
         self.assertNotIn("\n", out)
         self.assertClean(out)
 

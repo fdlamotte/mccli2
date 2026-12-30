@@ -11,10 +11,10 @@ from meshcore import EventType
 from meshcore.events import Event
 
 from mccli2.commands.companion import channel_mute, channel_unmute, contact_mute, contact_unmute, preset_mute
-from mccli2.interactive import Here, commands, formatter, frontend, navigation, unread   # commands: registers `to`
+from mccli2.interactive import Here, commands, formatter, navigation, unread, prompt   # commands: registers `to`
 from mccli2.interactive.process import process_line
 
-from test_sec_contacts import contact, session
+from test_sec_contacts import contact, plain, session
 
 def channel_message(text, ts=1):
     return Event(EventType.CHANNEL_MSG_RECV, {"channel_idx": 1, "text": text, "sender_timestamp": ts})
@@ -46,11 +46,11 @@ class Mute(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.keep(channel_message("second", 2)))
         self.assertTrue(self.keep(channel_message("first", 1)))
         self.assertTrue((self.dir / "My_Node.unread" / "ch1.jsonl").is_file())
-        self.assertEqual(frontend.prompt(self.here, self.dir), "cx(2)/> ")
+        self.assertEqual(plain(prompt.render(self.here, self.dir)), "cx(2)> ")
         await channel_unmute(self.mc, self.sess, "1")
         self.assertEqual(self.texts(), ["first", "second"])
         self.assertEqual(self.shown[0]["source"], "cx")
-        self.assertEqual(frontend.prompt(self.here, self.dir), "cx/> ")
+        self.assertEqual(plain(prompt.render(self.here, self.dir)), "cx> ")
 
     async def test_shown_on_entering_the_chat_and_while_in_it(self):
         await contact_mute(self.mc, "Alice")
@@ -72,7 +72,7 @@ class Mute(unittest.IsolatedAsyncioTestCase):
         await channel_mute(self.mc, "#test")
         self.keep(channel_message("one"))
         del self.mc.unread   # as after a restart
-        self.assertEqual(frontend.prompt(self.here, self.dir), "cx(1)/> ")
+        self.assertEqual(plain(prompt.render(self.here, self.dir)), "cx(1)> ")
 
     async def test_typed(self):
         results = []

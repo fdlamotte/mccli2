@@ -42,8 +42,7 @@ def format_trace(res):
             out += f"[{hop['hash']}]"
     return out
 
-COLORS = {"green": 32, "yellow": 33, "cyan": 36, "red": 31, "bold": 1,
-          "gray": "38;5;247", "dgreen": "38;5;22"}   # the last two: what is only overheard
+COLORS = {"green": 32, "yellow": 33, "cyan": 36, "red": 31, "blue": 34, "magenta": 35, "bold": 1, "bgray": "1;38;5;247", "gray": "38;5;247", "dgreen": "38;5;22"}
 
 PRELUDE = "".join(f'def {name}: "\\u001b[{code}m\\(.)\\u001b[0m"; ' for name, code in COLORS.items()) + r"""
 def clean: tostring | gsub("[\u0000-\u001f\u007f-\u009f]"; " ");
@@ -90,6 +89,7 @@ FORMATTERS = {
     "preset_scope": "empty",
     "preset_mute": r'if .preset_mutes then "muted presets: \(.preset_mutes | map(clean) | join(", "))" else empty end',
     "preset_unmute": "empty",
+    "set_prompt": ".prompt // empty",
     # of a companion, or of each one (command of the session)
     "unread": r'''
         def block: src + "unread messages for \(.device | clean)"

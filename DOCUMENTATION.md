@@ -69,6 +69,15 @@ Scan for what can be connected: BLE companions, TCP companions (mDNS), serial po
 - `timeout`: seconds (BLE and mDNS)
 - `kind`: all, ble, tcp, serial
 
+### `set_prompt [script=None] [delete=False]`
+
+Set the prompt, as a jq script.
+
+- `script`: gives the text from: conn, type (companion, link or serial), device, gateway, peer, chat (contact or channel), companion (the connection gone through), target (who is talked to: the peer, or the node of a link), kind (client, repeater, room, sensor or channel), contact, channel, path, scope, unread, total_unread; colors as for formatter; helpers: route, scoped, waiting (|path, |scope, (unread), empty if none), tint(kind), colored(text) by the kind of the target; nothing shows the current one
+- `delete`: -d; go back to the default prompt
+
+Short options: `-d` = `--delete`
+
 ### `unread`
 
 The unread messages of all the companions.

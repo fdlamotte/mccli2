@@ -6,7 +6,7 @@ from pathlib import Path
 from prompt_toolkit.history import FileHistory, InMemoryHistory
 
 from ..helpers import line_parser
-from .process import has_secret, cut_secret
+from .secret_lines import has_secret, cut_secret
 
 def config_dir():
     """~/.config/mccli2 on Linux ($XDG_CONFIG_HOME is followed), ~/.mccli2 elsewhere."""

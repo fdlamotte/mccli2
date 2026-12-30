@@ -181,6 +181,33 @@ async def set_auto_fetch(mc, on):
         await (mc.start_auto_message_fetching() if on else mc.stop_auto_message_fetching())
     return was
 
+MIN_REPLY_WAIT = 5  # seconds; the node's suggested timeout is used when it is longer
+
+async def send_cmd(mc, contact, text):
+    """Send CLI text to a contact and return its reply."""
+    waiting = asyncio.create_task(mc.wait_for_event(
+        EventType.CONTACT_MSG_RECV,
+        attribute_filters={"pubkey_prefix": contact["public_key"][:12], "txt_type": 1},
+        timeout=60))
+    was_fetching = None
+    try:
+        was_fetching = await set_auto_fetch(mc, True)
+        sent = await mc.commands.send_cmd(contact, text)
+        if sent is None or sent.type == EventType.ERROR:
+            raise CmdError(f"could not send: {sent.payload if sent else 'no answer'}",
+                           ERR_DEVICE if sent else ERR_NO_REPLY)
+        wait = max(sent.payload.get("suggested_timeout", 0) / 800, MIN_REPLY_WAIT)
+        reply = await asyncio.wait_for(waiting, wait)
+    except asyncio.TimeoutError:
+        reply = None
+    finally:
+        waiting.cancel()
+        if was_fetching is False:
+            await set_auto_fetch(mc, False)
+    if reply is None:
+        raise CmdError(f"no reply from {contact['adv_name']} (is the companion in its ACL? try login)", ERR_NO_REPLY)
+    return reply.payload["text"]
+
 def match_mdns(name, services):
     """The mDNS service (see mdns_discover) that `name` designates: the one with that node name,
     else the one whose node name or host name contains it; case does not matter. None if there is none,

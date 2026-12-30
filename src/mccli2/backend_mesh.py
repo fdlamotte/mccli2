@@ -1,11 +1,7 @@
-import asyncio
-
 from meshcore import EventType
 
-from .backend_companion import set_auto_fetch
+from .backend_companion import send_cmd
 from .helpers.errors import CmdError, ERR_DEVICE, ERR_NO_REPLY
-
-MIN_REPLY_WAIT = 5  # seconds; the node's suggested timeout is used when it is longer
 
 def node_name(mc, prefix):
     contact = mc.get_contact_by_key_prefix(prefix) if prefix else None
@@ -67,28 +63,7 @@ class MeshLink:
 
     async def cmd(self, text):
         """CLI text to the node; returns its reply."""
-        waiting = asyncio.create_task(self.mc.wait_for_event(
-            EventType.CONTACT_MSG_RECV,
-            attribute_filters={"pubkey_prefix": self.prefix, "txt_type": 1},
-            timeout=60))  # listening before sending, so a fast reply is not missed
-        was_fetching = None
-        try:
-            was_fetching = await set_auto_fetch(self.mc, True)   # the reply is a message: it has to be fetched
-            sent = await self.mc.commands.send_cmd(self.contact, text)
-            if sent is None or sent.type == EventType.ERROR:
-                raise CmdError(f"could not send: {sent.payload if sent else 'no answer'}",
-                               ERR_DEVICE if sent else ERR_NO_REPLY)
-            wait = max(sent.payload.get("suggested_timeout", 0) / 800, MIN_REPLY_WAIT)
-            reply = await asyncio.wait_for(waiting, wait)
-        except asyncio.TimeoutError:
-            reply = None
-        finally:
-            waiting.cancel()
-            if was_fetching is False:
-                await set_auto_fetch(self.mc, False)
-        if reply is None:
-            raise CmdError(f"no reply from {self.contact['adv_name']} (is the companion in its ACL? try login)", ERR_NO_REPLY)
-        return reply.payload["text"]
+        return await send_cmd(self.mc, self.contact, text)
 
     async def status(self):
         return await self._request(self.mc.commands.req_status_sync)

@@ -434,14 +434,11 @@ async def send_msg_acked(mc, contact, text, retries=0, flood_after=2, max_flood=
             if attempt and notify:   # here, so that only a retry that is made is told, and how
                 notify({"event": "msg_retry", "node": name, "reason": reason,
                         "attempt": attempt + 1, "attempts": attempts, "flood": flood})
-            sending_flood = flood
             res = await mc.commands.send_msg(contact, text, timestamp, attempt=attempt)
             sent_attempts += 1
             if res.type == EventType.ERROR:
                 last_error = res
                 wait, reason = 1.0, "not sent"   # leave the companion a moment
-                if sending_flood:
-                    flood_attempts += 1
             else:
                 code = res.payload["expected_ack"].hex()
                 sent[code] = res
@@ -449,8 +446,8 @@ async def send_msg_acked(mc, contact, text, retries=0, flood_after=2, max_flood=
                 wait = timeout or res.payload["suggested_timeout"] / 1000 * 1.2
                 reason = "no ack"
                 flood = res.payload.get("type") == 1
-                if flood:
-                    flood_attempts += 1
+            if flood:
+                flood_attempts += 1
             await asyncio.wait([acked], timeout=wait)
             if acked.done():
                 break

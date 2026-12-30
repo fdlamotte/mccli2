@@ -21,10 +21,10 @@ from .contact import login
 @command(on=MeshCore)
 async def infos(mc):
     """Show companion infos."""
-    res = await mc.commands.send_device_query()
-    if not res.is_error():
-        res.payload = res.payload | mc.self_info
-    return res
+    res = await mc.commands.send_appstart()
+    if res.is_error():
+        return res
+    return mc.self_info
 
 @command(on=MeshCore, complete={"state": lambda ctx: ["on", "off"]})
 async def auto_fetch(mc, state=None):

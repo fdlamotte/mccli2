@@ -42,6 +42,57 @@ def format_trace(res):
             out += f"[{hop['hash']}]"
     return out
 
+ATOMIC_GROUPS = {"coords", "radio", "tuning", "auto_add_config", "telemetry_mode"}
+
+def _json_value(value, level=0, compact=False):
+    if compact or not isinstance(value, dict):
+        return json.dumps(value, ensure_ascii=False, indent=None if compact else 2)
+    if not value:
+        return "{}"
+    pad = "  " * level
+    child_pad = "  " * (level + 1)
+    lines = ["{"]
+    items = list(value.items())
+    for index, (key, child) in enumerate(items):
+        rendered = _json_value(child, level + 1, key in ATOMIC_GROUPS)
+        child_lines = rendered.splitlines()
+        lines.append(f'{child_pad}{json.dumps(str(key), ensure_ascii=False)}: {child_lines[0]}')
+        lines.extend(child_lines[1:])
+        if index + 1 < len(items):
+            lines[-1] += ","
+    lines.append(f"{pad}}}")
+    return "\n".join(lines)
+
+def _named_value(name, value):
+    result = value
+    for part in reversed(name.split(".")):
+        result = {part: result}
+    return result
+
+def _default_result(res):
+    if res.get("req", {}).get("cmd") in ("get", "set"):
+        force_json = res.get("_json", False)
+        if "value" in res:
+            value = res["value"]
+            setting = res.get("setting", "").split(".")
+            atomic = setting[-1] in ATOMIC_GROUPS or "radio" in setting or "coords" in setting
+            if force_json:
+                return _json_value(_named_value(res["setting"], value), compact=True)
+            if atomic and not force_json and isinstance(value, dict):
+                if "coords" in setting:
+                    return f'{value["lat"]},{value["lon"]}'
+                if "radio" in setting:
+                    values = [value[key] for key in ("freq", "bw", "sf", "cr")]
+                    if "repeat" in value:
+                        values.append("on" if value["repeat"] else "off")
+                    return ",".join(map(str, values))
+            if isinstance(value, str):
+                return value
+            return _json_value(value, compact=atomic or force_json)
+        if "settings" in res:
+            return _json_value(res["settings"])
+    return res
+
 COLORS = {"green": 32, "yellow": 33, "cyan": 36, "red": 31, "blue": 34, "magenta": 35, "bold": 1, "bgray": "1;38;5;247", "gray": "38;5;247", "dgreen": "38;5;22"}
 
 PRELUDE = "".join(f'def {name}: "\\u001b[{code}m\\(.)\\u001b[0m"; ' for name, code in COLORS.items()) + r"""
@@ -147,7 +198,7 @@ def display_formatted(res):
     try:
         if isinstance(fmt, str):
             fmt = FORMATTERS[name] = jq_formatter(fmt)
-        out = fmt(res) if fmt else res
+        out = fmt(res) if fmt else _default_result(res)
         if out != "":
             print (out)
     except Exception as e:   # ne jamais perdre un résultat

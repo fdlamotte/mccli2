@@ -211,6 +211,12 @@ Stop showing the events of a type.
 
 - `type`: one given to attach_event
 
+### `get [name=None] [json=False]`
+
+Get a companion setting, or the complete companion snapshot.
+
+Short options: `-j` = `--json`
+
 ### `infos`
 
 Show companion infos.
@@ -268,6 +274,12 @@ Sets scope
 - `force_unscoped`: same as *
 
 Short options: `-u` = `--force_unscoped`
+
+### `set <name> <value> [json=False]`
+
+Set a companion setting, or fall back to the companion CLI.
+
+Short options: `-j` = `--json`
 
 ### `trace <path>`
 

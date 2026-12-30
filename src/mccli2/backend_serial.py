@@ -9,7 +9,7 @@ import serial
 import serial.tools.list_ports
 import serial_asyncio_fast
 
-from .helpers.errors import CmdError, ERR_CONNECT, ERR_DEVICE, ERR_NO_CONNECTION, ERR_NO_REPLY
+from .helpers.errors import CmdError, ERR_CONNECT, ERR_NO_CONNECTION, ERR_NO_REPLY, cli_reply
 
 SETTLE = 0.5  # seconds the line is given to settle after opening
 REPLY_WAIT = 3  # seconds to wait for the first line of an answer
@@ -106,10 +106,7 @@ class SerialLink:
                     break
         finally:
             self.waiting = None
-        reply = "\n".join(w.lines).rstrip()
-        if reply.startswith(("Unknown command", "Error")):
-            raise CmdError(reply, ERR_DEVICE)
-        return reply
+        return cli_reply("\n".join(w.lines).rstrip())
 
     async def disconnect(self):
         self.task.cancel()

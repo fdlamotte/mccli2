@@ -1,7 +1,7 @@
 """Commands of a repeater, room or sensor: through a companion (MeshLink) or on a serial line (SerialLink)."""
 from ..backend_mesh import MeshLink
 from ..backend_serial import SerialLink
-from ..helpers.errors import CmdError, ERR_USAGE
+from ..helpers.errors import CmdError, ERR_USAGE, cli_reply
 from .base import command
 
 @command(on=MeshLink)
@@ -17,7 +17,7 @@ async def req_telemetry(link):
 @command(on=MeshLink, fallback=True)
 async def cmd(link, text):
     """Run a line in the node's CLI (used for unknown commands)."""
-    return {"text": await link.cmd(text)}
+    return {"text": cli_reply(await link.cmd(text))}
 
 SERIAL_LINE = 158   # bytes of a command line: char command[160] in the repeater's and sensor's main.cpp
 

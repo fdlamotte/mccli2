@@ -86,6 +86,13 @@ The unread messages of all the companions.
 
 Usable when the current connection is a MeshCore.
 
+### `add_channel <name> [channel_key=None]`
+
+Add a channel, in the first free slot
+
+- `name`: channel name
+- `channel_key`: 32 hex digits, random if not given (see the result); none for a # name, whose key comes from the name
+
 ### `advert [flood=False]`
 
 Send an advert
@@ -241,6 +248,12 @@ Discover nodes in range.
 ### `path <node>`
 
 Show the path to a contact.
+
+### `remove_channel <chan>`
+
+Remove a channel
+
+- `chan`: channel number or name
 
 ### `reset_path <node>`
 

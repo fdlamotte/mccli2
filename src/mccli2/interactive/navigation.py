@@ -49,7 +49,9 @@ async def find_peer(sess, conn, name):
         named = [c for c in channels if c["channel_name"].lower() == name.lower()]
         if named:
             channel = next((c for c in named if c["channel_name"] == name), named[0])
-            return channel["channel_name"], {"cmd": "chan", "chan": str(channel["channel_idx"])}
+            # with its key: the slot may be given to another channel while the chat lasts
+            return channel["channel_name"], {"cmd": "chan", "chan": str(channel["channel_idx"]),
+                                             "channel_key": channel.get("channel_secret")}
         try:
             contact = await resolve_contact(mc, name)
             if contact.get("type") == REPEATER:

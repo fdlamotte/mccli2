@@ -38,7 +38,8 @@ class NodeCli(unittest.IsolatedAsyncioTestCase):
     async def test_not_sent(self):
         for conn, line in (("rpt", f"connect rpt -p {PW}"), ("ser", f"connect rpt -p{PW}"),
                            ("ser", f"login {PW}"), ("cx", f"/rpt/connect rpt --password={PW}"),
-                           ("rpt", f"CONNECT rpt {PW}"), ("rpt", f"ver ; connect rpt -p {PW}")):
+                           ("rpt", f"CONNECT rpt {PW}"), ("rpt", f"ver ; connect rpt -p {PW}"),
+                           ("rpt", f"add_channel family {PW}"), ("ser", f"add_channel family {PW}")):
             with self.subTest(conn=conn, line=line):
                 printed = await self.typed(conn, line)
                 self.assertIn("nothing sent", printed)

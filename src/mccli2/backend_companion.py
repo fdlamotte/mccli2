@@ -388,15 +388,23 @@ async def flood_contact(mc, contact):
     if isinstance(contact, dict) and res.type != EventType.ERROR:
         contact["out_path"], contact["out_path_len"] = "", -1
 
-async def send_msg_acked(mc, contact, text, retries=0, flood_after=2, timeout=0.0):
-    """Sends a message until it is acked, at most 1 + `retries` times; returns the MSG_SENT of the acked attempt.
-    The path is reset after `flood_after` attempts. Each failed attempt that is followed by another is told to
-    mc.notify, if there is one; the failure of the last one is the failure of the whole."""
+async def send_msg_acked(mc, contact, text, retries=0, flood_after=2, max_flood=1, timeout=0.0):
+    """Sends a message until it is acked, at most 1 + `retries` times.
+
+    ``retries`` is the number of additional firmware attempts. Once flooding
+    starts, at most ``max_flood`` attempts are made there. A contact already
+    marked as flood counts its first send against that limit. The MSG_SENT
+    type is authoritative when it differs from the cached contact path.
+    """
     name = contact["adv_name"] if isinstance(contact, dict) else contact
     notify = getattr(mc, "notify", None)
     timestamp = int(time.time())   # the same for all attempts: their number tells them apart
     attempts = retries + 1
+    flood = isinstance(contact, dict) and contact.get("out_path_len", -1) < 0
+    flood_attempts = 0
     sent = {}          # expected ack code -> MSG_SENT of its attempt: a late ack of an earlier one counts
+    sent_attempts = 0
+    last_error = None
     received = set()   # ack codes heard, maybe before send_msg returned
     acked = asyncio.get_running_loop().create_future()
 
@@ -411,26 +419,45 @@ async def send_msg_acked(mc, contact, text, retries=0, flood_after=2, timeout=0.
 
     subscription = mc.subscribe(EventType.ACK, on_ack)   # before sending, so a fast ack is not missed
     try:
+        if flood and max_flood == 0:
+            raise CmdError(f"no path to {name}, and maxFlood 0 forbids flooding", ERR_DEVICE)
         for attempt in range(attempts):
-            if attempt == flood_after:
+            if not flood and attempt == flood_after:   # `flood_after` attempts were made on the path
+                if max_flood == 0:
+                    break
                 await flood_contact(mc, contact)
+                flood = isinstance(contact, dict) and contact.get("out_path_len", -1) < 0
+            if flood and flood_attempts >= max_flood:
+                break
+            if acked.done():   # the late ack of an earlier attempt
+                break
+            if attempt and notify:   # here, so that only a retry that is made is told, and how
+                notify({"event": "msg_retry", "node": name, "reason": reason,
+                        "attempt": attempt + 1, "attempts": attempts, "flood": flood})
+            sending_flood = flood
             res = await mc.commands.send_msg(contact, text, timestamp, attempt=attempt)
+            sent_attempts += 1
             if res.type == EventType.ERROR:
+                last_error = res
                 wait, reason = 1.0, "not sent"   # leave the companion a moment
+                if sending_flood:
+                    flood_attempts += 1
             else:
                 code = res.payload["expected_ack"].hex()
                 sent[code] = res
                 check()
                 wait = timeout or res.payload["suggested_timeout"] / 1000 * 1.2
                 reason = "no ack"
+                flood = res.payload.get("type") == 1
+                if flood:
+                    flood_attempts += 1
             await asyncio.wait([acked], timeout=wait)
             if acked.done():
-                return sent[acked.result()]
-            if attempt + 1 < attempts and notify:
-                notify({"event": "msg_retry", "node": name, "reason": reason,
-                        "attempt": attempt + 2, "attempts": attempts, "flood": attempt + 1 >= flood_after})
+                break
+        if acked.done():
+            return sent[acked.result()]
     finally:
         subscription.unsubscribe()
-    if res.type == EventType.ERROR and not sent:
-        return res   # the companion's own error
-    raise CmdError(f"no ack from {name} after {attempts} attempt{'s' if attempts > 1 else ''}", ERR_NO_REPLY)
+    if last_error is not None and not sent:
+        return last_error   # the companion's own error
+    raise CmdError(f"no ack from {name} after {sent_attempts} attempt{'s' if sent_attempts != 1 else ''}", ERR_NO_REPLY)

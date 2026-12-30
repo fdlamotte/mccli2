@@ -84,6 +84,8 @@ def process_line(here, line):
         level, text, words = unprefix(here, text, words)
         root, node, name = split_word(words[0])
         conn = node or level.conn
+        if not name:
+            raise ValueError(f"no command in: {text}")
         if node and node not in sess.connections:
             raise ValueError(f"No connection {node!r}")
         if node and name == "to":   # it is not a connection's command

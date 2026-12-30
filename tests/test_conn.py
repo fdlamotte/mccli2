@@ -45,7 +45,6 @@ class Interactive(unittest.IsolatedAsyncioTestCase):
             fi.process_line(here, line)
             await asyncio.sleep(0.02)
         for res in shown[:3]:
-            self.assertEqual(res["req"]["of"], "a")
             self.assertLessEqual({"help", "to", "peek"}, {c["name"] for c in res["commands"] if not c["root"]})
         self.assertIsNone(here.conn)
         here.move("a")

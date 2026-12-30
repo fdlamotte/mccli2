@@ -53,6 +53,23 @@ class Passwords(unittest.IsolatedAsyncioTestCase):
         res = await kernel.run(self.sess, {"conn": "rpt", "cmd": "cmd", "args": [f"password {PW}"]})
         self.assertEqual(res["text"], f"password now: *** ({len(PW)} characters)")
 
-    async def test_other_commands_are_echoed(self):
+    async def test_secret_that_fits_no_parameter(self):
+        for cmd in ({"conn": "rpt", "cmd": "login", "passwrd": PW},
+                    {"conn": "cx", "cmd": "connect", "args": ["rpt", "other", "x", PW]},
+                    {"conn": "rpt", "cmd": "login", "args": PW},
+                    {"conn": "cx", "cmd": "connect", "node": "rpt", "args": [PW]}):
+            with self.subTest(cmd):
+                res = await kernel.run(self.sess, cmd)
+                self.assertNotIn(PW, json.dumps(res))
+                self.assertEqual(res["req"], {"cmd": cmd["cmd"], "conn": cmd["conn"]})
+
+    async def test_only_the_command_and_connection_are_echoed(self):
         res = await kernel.run(self.sess, {"conn": "cx", "cmd": "cli", "args": ["get name"]})
-        self.assertEqual(res["req"]["args"], ["get name"])
+        self.assertEqual(res["req"], {"cmd": "cli", "conn": "cx"})
+
+    async def test_tag_is_echoed_and_not_a_parameter(self):
+        res = await kernel.run(self.sess, [{"conn": "cx", "cmd": "cli", "args": ["get name"], "tag": 7},
+                                           {"conn": "rpt", "cmd": "login", "args": [PW], "tag": {"id": "b"}},
+                                           {"cmd": "nosuch", "tag": "c"}])
+        self.assertNotIn("error", res[1])
+        self.assertEqual([r["req"]["tag"] for r in res], [7, {"id": "b"}, "c"])

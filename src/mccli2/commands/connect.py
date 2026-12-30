@@ -65,7 +65,10 @@ async def attach_companion(session, mc, name):
             await backend_companion.set_flood_scope(mc, "")   # (a firmware without scopes answers an error)
         if session.preload_contacts:
             await mc.ensure_contacts()
-            await backend_companion.get_channels(mc)
+            try:
+                await backend_companion.get_channels(mc)
+            except CmdError:   # read again when they are needed
+                pass
         mc.receive = backend_companion.receiver(mc, lambda ev: None if session.hide(mc, ev) else session.emit(ev, name))
         for type in backend_companion.MESSAGES:   # always: any fetch may bring one
             mc.subscribe(type, mc.receive)

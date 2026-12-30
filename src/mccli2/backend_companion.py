@@ -16,6 +16,7 @@ import serial
 from .backend_serial import open_error
 from .helpers.errors import CmdError
 from .helpers.errors import *
+from .helpers.json_tools import event_to_dict
 
 DEFAULT_TCP_PORT = 5000   # the port of a companion's TCP interface
 DEFAULT_BAUD = 115200
@@ -231,6 +232,15 @@ class AmbiguousContact(Exception):
     """Several contacts answer to what was typed. Not a CmdError: `to` must not take it for an unknown name."""
     code = ERR_USAGE
 
+async def load_contacts(mc):
+    """The contacts, read from the radio the first time. meshcore's ensure_contacts does not tell a failure."""
+    if not mc.contacts:
+        res = await mc.commands.get_contacts()
+        if res.type == EventType.ERROR:
+            error = event_to_dict(res)
+            raise CmdError(f"could not read the contacts: {error['error']}", error["error_code"])
+    return mc.contacts
+
 async def resolve_contact(mc, node, key_size=None):
     def find():   # names are whatever nodes advertise: never take the first of several
         typed = node.lower()
@@ -250,7 +260,7 @@ async def resolve_contact(mc, node, key_size=None):
         return contact
     if key_size and is_key(node, key_size):
         return node
-    await mc.ensure_contacts()
+    await load_contacts(mc)
     contact = find()
     if contact is None:
         raise CmdError(f"unknown contact: {node}")

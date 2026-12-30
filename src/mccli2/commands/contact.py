@@ -1,7 +1,7 @@
 """Commands on a contact: on a companion (given the contact's name) or on a node connection (the node itself)."""
 from ..backend_companion import send_msg_acked
 from ..backend_mesh import MeshLink
-from ..helpers.errors import CmdError, ERR_USAGE
+from ..helpers.errors import CmdError, ERR_USAGE, cli_reply
 from .base import command
 
 @command(applyToContacts=True, key_size=6,
@@ -42,6 +42,11 @@ async def path(mc, contact):
 async def contact_info(mc, contact):
     """Show a contact."""
     return contact
+
+@command(applyToContacts=True)
+async def contact_cli(mc, contact, text):
+    """Run a line in a contact's CLI."""
+    return {"text": cli_reply(await MeshLink(mc, contact, None).cmd(text))}
 
 @command(applyToContacts=True, shorts={"p":"password", "t":"timeout", "a":"nowait"})
 async def login(mc, contact, password="", timeout=0.0, nowait=False):

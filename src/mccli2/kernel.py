@@ -37,6 +37,7 @@ def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=
 class MeshSession:
     def __init__(self):
         self.connections = {}
+        self.connecting = set()         # names and targets of the connects under way
         self.tasks = set()
         self.preset_scopes = {}   # name (lower case) -> scope, of channels and contacts of the next companions
         self.preset_mutes = set()   # names (lower case) of the channels and contacts muted on the next companions

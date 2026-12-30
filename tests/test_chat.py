@@ -2,7 +2,7 @@
 Run: PYTHONPATH=src python -m unittest discover tests"""
 import asyncio
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from meshcore import MeshCore
 from meshcore.events import Event, EventType
@@ -21,8 +21,12 @@ def companion():
     mc.channels = [{"channel_idx": 1, "channel_name": "#test"}]
     mc.ensure_contacts = AsyncMock()
     mc.commands = AsyncMock()
-    ok = Event(EventType.MSG_SENT, {})
+    ok = Event(EventType.MSG_SENT, {"expected_ack": b"ack!", "suggested_timeout": 1000})
     mc.commands.send_msg.return_value = mc.commands.send_chan_msg.return_value = ok
+    def subscribe(type, callback):   # the ack is there at once
+        callback(Event(type, {}, {"code": b"ack!".hex()}))
+        return Mock()
+    mc.subscribe = subscribe
     return mc
 
 class Chat(unittest.IsolatedAsyncioTestCase):

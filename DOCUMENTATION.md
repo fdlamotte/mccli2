@@ -221,10 +221,16 @@ Short options: `-p` = `--password`, `-t` = `--timeout`, `-a` = `--nowait`
 
 ### `msg <node> <text>`
 
-Send a message.
+Send a message, and wait for its ack.
 
 - `node`: contact name (companion only)
 - `text`: message
+- `retries`: -r; how many times to send again if no ack comes back (interactive: 3 by default)
+- `floodAfter`: -a; attempts made on the known path before it is reset, to flood
+- `timeout`: -t; seconds to wait for the ack of each attempt (0: what the companion suggests)
+- `noack`: -n; send once and do not wait for the ack
+
+Short options: `-r` = `--retries`, `-a` = `--floodAfter`, `-t` = `--timeout`, `-n` = `--noack`
 
 ### `node_discover [timeout=5.0]`
 
@@ -294,10 +300,16 @@ Short options: `-p` = `--password`, `-t` = `--timeout`, `-a` = `--nowait`
 
 ### `msg <text>`
 
-Send a message.
+Send a message, and wait for its ack.
 
 - `node`: contact name (companion only)
 - `text`: message
+- `retries`: -r; how many times to send again if no ack comes back (interactive: 3 by default)
+- `floodAfter`: -a; attempts made on the known path before it is reset, to flood
+- `timeout`: -t; seconds to wait for the ack of each attempt (0: what the companion suggests)
+- `noack`: -n; send once and do not wait for the ack
+
+Short options: `-r` = `--retries`, `-a` = `--floodAfter`, `-t` = `--timeout`, `-n` = `--noack`
 
 ### `path`
 

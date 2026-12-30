@@ -1,6 +1,7 @@
 import asyncio
 import re
 import string
+import time
 
 from bleak import BleakScanner
 from bleak.exc import BleakError
@@ -334,3 +335,61 @@ async def get_channel_by_name (mc, name):
             return c
 
     raise CmdError(f"Channel {name} not found")
+
+async def flood_contact(mc, contact):
+    """Resets the path to `contact` (or a key prefix), so that what is sent next floods."""
+    if isinstance(contact, str) and len(contact) < 64:   # resetting takes the whole key
+        await mc.ensure_contacts()
+        contact = mc.get_contact_by_key_prefix(contact) or contact
+        if isinstance(contact, str):
+            return
+    res = await mc.commands.reset_path(contact)
+    if isinstance(contact, dict) and res.type != EventType.ERROR:
+        contact["out_path"], contact["out_path_len"] = "", -1
+
+async def send_msg_acked(mc, contact, text, retries=0, flood_after=2, timeout=0.0):
+    """Sends a message until it is acked, at most 1 + `retries` times; returns the MSG_SENT of the acked attempt.
+    The path is reset after `flood_after` attempts. Each failed attempt that is followed by another is told to
+    mc.notify, if there is one; the failure of the last one is the failure of the whole."""
+    name = contact["adv_name"] if isinstance(contact, dict) else contact
+    notify = getattr(mc, "notify", None)
+    timestamp = int(time.time())   # the same for all attempts: their number tells them apart
+    attempts = retries + 1
+    sent = {}          # expected ack code -> MSG_SENT of its attempt: a late ack of an earlier one counts
+    received = set()   # ack codes heard, maybe before send_msg returned
+    acked = asyncio.get_running_loop().create_future()
+
+    def check():
+        code = next((c for c in sent if c in received), None)
+        if code is not None and not acked.done():
+            acked.set_result(code)
+
+    def on_ack(event):
+        received.add(event.attributes.get("code"))
+        check()
+
+    subscription = mc.subscribe(EventType.ACK, on_ack)   # before sending, so a fast ack is not missed
+    try:
+        for attempt in range(attempts):
+            if attempt == flood_after:
+                await flood_contact(mc, contact)
+            res = await mc.commands.send_msg(contact, text, timestamp, attempt=attempt)
+            if res.type == EventType.ERROR:
+                wait, reason = 1.0, "not sent"   # leave the companion a moment
+            else:
+                code = res.payload["expected_ack"].hex()
+                sent[code] = res
+                check()
+                wait = timeout or res.payload["suggested_timeout"] / 1000 * 1.2
+                reason = "no ack"
+            await asyncio.wait([acked], timeout=wait)
+            if acked.done():
+                return sent[acked.result()]
+            if attempt + 1 < attempts and notify:
+                notify({"event": "msg_retry", "node": name, "reason": reason,
+                        "attempt": attempt + 2, "attempts": attempts, "flood": attempt + 1 >= flood_after})
+    finally:
+        subscription.unsubscribe()
+    if res.type == EventType.ERROR and not sent:
+        return res   # the companion's own error
+    raise CmdError(f"no ack from {name} after {attempts} attempt{'s' if attempts > 1 else ''}", ERR_NO_REPLY)

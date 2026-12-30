@@ -2,7 +2,7 @@
 Run: PYTHONPATH=src python -m unittest discover tests"""
 import asyncio
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 from meshcore import MeshCore
 from meshcore.events import Event, EventType
@@ -21,7 +21,12 @@ class Channel(unittest.IsolatedAsyncioTestCase):
         mc.channels = [{"channel_idx": 0, "channel_name": "Public"}, {"channel_idx": 1, "channel_name": "#test"}]
         mc.ensure_contacts = AsyncMock()
         mc.commands = AsyncMock()
-        mc.commands.send_msg.return_value = mc.commands.send_chan_msg.return_value = Event(EventType.MSG_SENT, {})
+        mc.commands.send_msg.return_value = mc.commands.send_chan_msg.return_value = Event(
+            EventType.MSG_SENT, {"expected_ack": b"ack!", "suggested_timeout": 1000})
+        def subscribe(type, callback):   # the ack is there at once
+            callback(Event(type, {}, {"code": b"ack!".hex()}))
+            return Mock()
+        mc.subscribe = subscribe
         sess = kernel.MeshSession()
         sess.add_connection(mc, "cx")
         sess.display_result = lambda res: None

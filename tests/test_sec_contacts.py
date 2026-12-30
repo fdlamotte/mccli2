@@ -59,6 +59,6 @@ class Recipient(unittest.IsolatedAsyncioTestCase):
     async def test_one_match_still_works(self):
         sess, mc = session(contact("Alice", "a1"), contact("Bob", "b2"))
         for node in ("alice", "a1a1a1a1a1a1", "a1" * 32):
-            res = await kernel.run(sess, {"conn": "cx", "cmd": "msg", "node": node, "text": "hi"})
+            res = await kernel.run(sess, {"conn": "cx", "cmd": "msg", "node": node, "text": "hi", "noack": True})
             self.assertNotIn("error", res)
             self.assertEqual(mc.commands.send_msg.await_args.args[0]["public_key"], "a1" * 32)

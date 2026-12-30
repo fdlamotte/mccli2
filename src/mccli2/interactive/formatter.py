@@ -85,6 +85,8 @@ FORMATTERS = {
     "error": '"error: \\(.error | clean)"',
     "connect.error": '"could not connect: \\(.error | clean)"',
     "msg": "empty",
+    "msg_retry": (r'src + "\(.reason | clean) (\(.node | clean)), attempt \(.attempt)/\(.attempts)"'
+        r' + if .flood then " (flood)" else "" end'),
     "chan": "empty",
     "preset_scope": "empty",
     "preset_mute": r'if .preset_mutes then "muted presets: \(.preset_mutes | map(clean) | join(", "))" else empty end',

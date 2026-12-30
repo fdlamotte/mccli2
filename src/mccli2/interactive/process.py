@@ -9,6 +9,7 @@ from .secret_lines import cut_secret, takes_secret
 
 PREFIXES = ("./", "../")   # here, one level up
 COMMAND_STARTS = ("/", "to ") + PREFIXES
+DEFAULTS = {"msg": {"retries": 3}}   # options a person gets without typing them: command -> {parameter: value}
 
 # one reading of ./ and ../ for execution and completion
 def resolve(here, word):
@@ -59,7 +60,7 @@ def process_line(here, line):
         return
 
     def parse_cmd(name, command, words, node, conn):
-        cmd = {"cmd": name}
+        cmd = {"cmd": name} | DEFAULTS.get(name, {})
         args, opts = make_opts(command, words[1:])
         params = make_params(command, args, opts, conn)
         cmd = cmd | params | opts
@@ -104,7 +105,7 @@ def process_line(here, line):
 
     if here.peer and not line.startswith(COMMAND_STARTS):
         text = line[1:] if line.startswith(" ") else line
-        return sess.spawn(execute(here.conn, {**here.send, "conn": here.conn, "text": text}, quiet=True))
+        return sess.spawn(execute(here.conn, {**DEFAULTS.get(here.send["cmd"], {}), **here.send, "conn": here.conn, "text": text}, quiet=True))
 
     try:
         if cut_secret(line):

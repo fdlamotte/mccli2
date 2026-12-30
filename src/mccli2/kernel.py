@@ -2,7 +2,6 @@ import asyncio
 import contextlib
 import contextvars
 import json
-import re
 import sys
 import inspect
 
@@ -17,10 +16,6 @@ FALLBACKS = {}
 
 # what a result echoes of its request: never the parameters, which may hold a password. `tag`: the caller's, to know which request
 ECHOED = ("cmd", "conn", "tag")
-
-SECRET_PARAMS = ("password", "pin")
-# a line of a node's CLI that carries a secret
-SECRET_LINE = re.compile(r"\s*(password|login|set\s+\S*(password|secret|prv\.key|pwd|pin)\S*)\s", re.I)
 
 def add_context(c, title=None):
     CONTEXTS[c] = title or c.__name__
@@ -211,8 +206,6 @@ async def run(sess, cmds):
             return list(await asyncio.gather(*(run(sess, c) for c in cmds["par"])))
         cmds = cmds["seq"]   # one after the other, up to the first error: that is what a list does
 
-    used = {}   # the connection the command ran on, told in its result
-
     async def _run_one(sess, cmds):
         if not isinstance(cmds, dict):
             raise CmdError("Kernel only processes dicts or lists", ERR_USAGE)
@@ -221,8 +214,8 @@ async def run(sess, cmds):
         name = params.pop("cmd", None)
         conn = params.pop("conn", None)
         args = params.pop("args", [])
-        params.pop("source", None)   # not a parameter: the label of the result, see run
-        params.pop("tag", None)      # nor this one, see ECHOED
+        for label in ("source", "tag"):   # not parameters: they label the result, see run
+            params.pop(label, None)
         on = sess.context(conn)
         key = (on, name)
         if key not in COMMANDS:
@@ -233,7 +226,6 @@ async def run(sess, cmds):
         if cmd.session: # session is added at runtime
             args = [sess] + args
         if cmd.on:
-            used["conn"] = conn
             target, lock = sess.get(conn)
             args = [target] + args
         else:
@@ -257,7 +249,6 @@ async def run(sess, cmds):
         res = to_dict(await _run_one(sess, cmds))
     except Exception as e:
         res = error_dict(e)
-    res = {**res, **used}
     if isinstance(cmds, dict):
         res["req"] = {k: cmds[k] for k in ECHOED if k in cmds}
         head, sep, new = str(res.get("text", "")).partition("password now: ")   # the firmware repeats the new password

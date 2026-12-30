@@ -69,7 +69,8 @@ async def attach_companion(session, mc, name):
         mc.receive = backend_companion.receiver(mc, lambda ev: None if session.hide(mc, ev) else session.emit(ev, name))
         for type in backend_companion.MESSAGES:   # always: any fetch may bring one
             mc.subscribe(type, mc.receive)
-        on_login = backend_mesh.login_listener(mc, lambda ev: session.emit(ev, name))
+        mc.notify = lambda ev: session.emit(ev, name)   # for the commands that tell something before they are done
+        on_login = backend_mesh.login_listener(mc, mc.notify)
         for type in (EventType.LOGIN_SUCCESS, EventType.LOGIN_FAILED):
             mc.subscribe(type, on_login)
         session.show_kept(mc, name)   # first: older than what is waiting in the companion

@@ -1,5 +1,6 @@
 """A typed line: a message of the chat, or commands to run."""
 import inspect
+import re
 
 from .. import kernel
 from ..helpers import line_parser
@@ -9,6 +10,10 @@ from .formatter import printable
 
 PREFIXES = ("./", "../")   # here, one level up
 COMMAND_STARTS = ("/", "to ") + PREFIXES
+
+SECRET_PARAMS = ("password", "pin")
+# a line of a node's CLI that carries a secret
+SECRET_LINE = re.compile(r"\s*(password|login|set\s+\S*(password|secret|prv\.key|pwd|pin)\S*)\s", re.I)
 
 # one reading of ./ and ../ for execution and completion
 def resolve(here, word):
@@ -57,12 +62,12 @@ def has_secret(words):
     words[0] = words[0].rpartition("/")[2]   # without /node/, ./ or ../
     if words[0].lower() in ("cmd", "cli"):   # what follows is the CLI line
         words = words[1:]
-    if kernel.SECRET_LINE.match(" ".join(words) + " "):
+    if SECRET_LINE.match(" ".join(words) + " "):
         return True
     for (_, name), command in kernel.COMMANDS.items():   # of any context: the line is not resolved yet
         if words and name == words[0].lower():
             for i, p in enumerate(user_params(command)):
-                if p.name in kernel.SECRET_PARAMS:
+                if p.name in SECRET_PARAMS:
                     options = ("--" + p.name, *("-" + s for s, n in command.shorts.items() if n == p.name))
                     if len(words) > i or any(w.startswith(options) for w in words):
                         return True
@@ -70,7 +75,7 @@ def has_secret(words):
 
 def takes_secret(name):
     """Whether one of our commands of that name, of any context, takes a password or a pin."""
-    return any(n == name.lower() and any(p.name in kernel.SECRET_PARAMS for p in user_params(command))
+    return any(n == name.lower() and any(p.name in SECRET_PARAMS for p in user_params(command))
                for (_, n), command in kernel.COMMANDS.items())
 
 def cut_secret(line):

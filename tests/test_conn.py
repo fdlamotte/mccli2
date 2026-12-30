@@ -26,7 +26,7 @@ class Kernel(unittest.IsolatedAsyncioTestCase):
         s = session()   # even with a single connection
         res = await kernel.run(s, {"cmd": "peek"})
         self.assertEqual((res["error"], res["error_code"]), ("peek needs a conn", ERR_NO_CONNECTION))
-        self.assertEqual((await kernel.run(s, {"cmd": "peek", "conn": "a"}))["conn"], "a")
+        self.assertEqual((await kernel.run(s, {"cmd": "peek", "conn": "a"}))["req"]["conn"], "a")
         self.assertEqual((await kernel.run(s, {"cmd": "nosuch"}))["error_code"], ERR_USAGE)
 
     async def test_session_commands_take_no_conn(self):

@@ -42,7 +42,7 @@ def format_trace(res):
             out += f"[{hop['hash']}]"
     return out
 
-ATOMIC_GROUPS = {"coords", "radio", "tuning", "auto_add_config", "telemetry_mode"}
+ATOMIC_GROUPS = {"coords", "adv_coords", "radio", "tuning", "auto_add_config", "telemetry_mode"}
 
 def _json_value(value, level=0, compact=False):
     if compact or not isinstance(value, dict):

@@ -9,7 +9,7 @@ from ..helpers.errors import CmdError, ERR_USAGE, cli_reply
 from ..helpers.json_tools import event_to_dict
 from .base import command
 
-CONTACT_ALIASES = {"name": "adv_name", "lat": "adv_lat", "lon": "adv_lon"}
+CONTACT_ALIASES = {}
 CONTACT_FLAG_BITS = {
     "starred": 0x01,
     "favorite": 0x01,
@@ -46,6 +46,15 @@ def _name_value(value):
     if len(value.encode()) > 31:
         raise ValueError
     return value
+
+def _coords_value(value):
+    if isinstance(value, dict):
+        lat, lon = value["lat"], value["lon"]
+    else:
+        lat, sep, lon = str(value).partition(",")
+        if not sep or not lon:
+            raise ValueError
+    return (_in_range(float(lat), -90, 90), _in_range(float(lon), -180, 180))
 
 def _flag_bits(flags):
     return {name: bool(flags & CONTACT_FLAG_BITS[name]) for name in CONTACT_FLAG_CANONICAL}
@@ -148,6 +157,8 @@ async def contact_get(mc, contact, name=None, json=False):
     if name is None:
         return contact
     name = CONTACT_ALIASES.get(name, name)
+    if name == "adv_coords":
+        return {"lat": contact["adv_lat"], "lon": contact["adv_lon"]}
     if name == "flags":
         flags = contact["flags"]
         result = {"value": flags, "bits": _flag_bits(flags)} if json else _flag_text(flags)
@@ -168,6 +179,17 @@ async def contact_get(mc, contact, name=None, json=False):
 async def contact_set(mc, contact, name, value):
     """Set a contact field, or fall back to the contact's CLI."""
     name = CONTACT_ALIASES.get(name, name)
+    if name == "adv_coords":
+        try:
+            lat, lon = _coords_value(value)
+        except (KeyError, TypeError, ValueError):
+            raise CmdError(f"invalid value for {name}: {value}", ERR_USAGE) from None
+        updated = dict(contact)
+        updated.update(adv_lat=lat, adv_lon=lon)
+        res = await mc.commands.update_contact(updated)
+        if not (isinstance(res, Event) and res.is_error()):
+            contact.update(updated)
+        return res
     if name.startswith("flags."):
         flag = name.removeprefix("flags.")
         mask = _flag_mask(flag)

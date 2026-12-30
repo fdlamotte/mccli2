@@ -70,7 +70,7 @@ def _named_value(name, value):
     return result
 
 def _default_result(res):
-    if res.get("req", {}).get("cmd") in ("get", "set"):
+    if res.get("req", {}).get("cmd") in ("get", "set", "contact_get"):
         force_json = res.get("_json", False)
         if "value" in res:
             value = res["value"]

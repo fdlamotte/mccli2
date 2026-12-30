@@ -9,6 +9,46 @@ from ..helpers.errors import CmdError, ERR_USAGE, cli_reply
 from ..helpers.json_tools import event_to_dict
 from .base import command
 
+CONTACT_ALIASES = {"name": "adv_name", "lat": "adv_lat", "lon": "adv_lon"}
+CONTACT_FLAG_BITS = {
+    "starred": 0x01,
+    "favorite": 0x01,
+    "favourite": 0x01,
+    "tel_base": 0x02,
+    "tel_loc": 0x04,
+    "tel_env": 0x08,
+    "remote_cli": 0x10,
+}
+CONTACT_FLAG_CANONICAL = ("starred", "tel_base", "tel_loc", "tel_env", "remote_cli")
+CONTACT_WRITABLE = {
+    "adv_name": str,
+    "adv_lat": float,
+    "adv_lon": float,
+    "flags": lambda value: _int_value(value),
+    "last_advert": lambda value: _int_value(value),
+}
+CONTACT_READ_ONLY = {
+    "public_key", "type", "out_path", "out_path_len", "out_path_hash_mode", "lastmod",
+}
+
+def _int_value(value):
+    if not isinstance(value, str):
+        return int(value)
+    return int(value, 16 if value.lower().startswith("0x") else 10)
+
+def _flag_bits(flags):
+    return {name: bool(flags & CONTACT_FLAG_BITS[name]) for name in CONTACT_FLAG_CANONICAL}
+
+def _flag_mask(name):
+    return CONTACT_FLAG_BITS.get(name)
+
+def _flag_text(flags):
+    names = [name for name in CONTACT_FLAG_CANONICAL if flags & CONTACT_FLAG_BITS[name]]
+    unknown = flags & ~sum(CONTACT_FLAG_BITS[name] for name in CONTACT_FLAG_CANONICAL)
+    if unknown:
+        names.append(f"unknown=0x{unknown:x}")
+    return f"0x{flags:02x} ({', '.join(names) if names else 'none'})"
+
 @command(applyToContacts=True, key_size=6,
          shorts={"r": "retries", "a": "floodAfter", "f": "maxFlood", "t": "timeout", "n": "noack"})
 async def msg(mc, contact, text, *, retries=0, floodAfter=2, maxFlood=1, timeout=0.0, noack=False):
@@ -90,6 +130,61 @@ async def _parse_path(mc, path):
 async def contact_info(mc, contact):
     """Show a contact."""
     return contact
+
+@command(applyToContacts=True, shorts={"j": "json"})
+async def contact_get(mc, contact, name=None, json=False):
+    """Get a contact field, or the complete contact."""
+    if name is None:
+        return contact
+    name = CONTACT_ALIASES.get(name, name)
+    if name == "flags":
+        flags = contact["flags"]
+        result = {"value": flags, "bits": _flag_bits(flags)} if json else _flag_text(flags)
+        return {"setting": name, "value": result, **({"_json": True} if json else {})}
+    if name == "flags.bits":
+        return _flag_bits(contact["flags"])
+    if name.startswith("flags."):
+        flag = name.removeprefix("flags.")
+        mask = _flag_mask(flag)
+        if mask is None:
+            raise CmdError(f"unknown contact flag: {flag}", ERR_USAGE)
+        return bool(contact["flags"] & mask)
+    if name in contact:
+        return contact[name]
+    return cli_reply(await send_cmd(mc, contact, f"get {name}"))
+
+@command(applyToContacts=True)
+async def contact_set(mc, contact, name, value):
+    """Set a contact field, or fall back to the contact's CLI."""
+    name = CONTACT_ALIASES.get(name, name)
+    if name.startswith("flags."):
+        flag = name.removeprefix("flags.")
+        mask = _flag_mask(flag)
+        if mask is None:
+            raise CmdError(f"unknown contact flag: {flag}", ERR_USAGE)
+        try:
+            enabled = value if isinstance(value, bool) else value.lower() in ("1", "true", "yes", "on")
+            if not isinstance(value, bool) and value.lower() not in ("0", "1", "true", "false", "yes", "no", "on", "off"):
+                raise ValueError
+        except (AttributeError, ValueError):
+            raise CmdError(f"invalid value for {name}: {value}", ERR_USAGE) from None
+        flags = contact["flags"] | mask if enabled else contact["flags"] & ~mask
+        return await contact_set(mc, contact, "flags", str(flags))
+    if name in CONTACT_READ_ONLY:
+        raise CmdError(f"{name} is read-only", ERR_USAGE)
+    parser = CONTACT_WRITABLE.get(name)
+    if parser is None:
+        return {"text": cli_reply(await send_cmd(mc, contact, f"set {name} {value}"))}
+    try:
+        value = parser(value)
+    except (TypeError, ValueError):
+        raise CmdError(f"invalid value for {name}: {value}", ERR_USAGE) from None
+    updated = dict(contact)
+    updated[name] = value
+    res = await mc.commands.update_contact(updated)
+    if not (isinstance(res, Event) and res.is_error()):
+        contact.update(updated)
+    return res
 
 @command(applyToContacts=True)
 async def contact_cli(mc, contact, text):

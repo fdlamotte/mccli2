@@ -5,7 +5,11 @@ from .introspect import user_params
 
 def cast_value(p, val):
     if p and isinstance(p.default, bool):
-        return val if isinstance(val, bool) else val.lower() in ("true", "1", "yes", "on")
+        if isinstance(val, bool):
+            return val
+        if val.lower() not in ("true", "1", "yes", "on", "false", "0", "no", "off", ""):
+            raise ValueError(f"{p.name} is true or false, not {val}")
+        return val.lower() in ("true", "1", "yes", "on")
     return type(p.default)(val) if p and isinstance(p.default, (int, float)) else val
 
 def make_opts(cmd, args):

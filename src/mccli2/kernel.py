@@ -230,10 +230,14 @@ async def run(sess, cmds):
             args = [target] + args
         else:
             lock = contextlib.nullcontext()
+        signature = inspect.signature(cmd)
         try:
-            inspect.signature(cmd).bind(*args, **params)  # wrapped commands only fail once awaited
+            bound = signature.bind(*args, **params)  # wrapped commands only fail once awaited
         except TypeError as e:
             raise CmdError(f"Bad parameters for {name}: {e}", ERR_USAGE) from e
+        for key, value in bound.arguments.items():   # a json "false" must not count as true
+            if isinstance(signature.parameters[key].default, bool) and value not in (None, True, False):
+                raise CmdError(f"Bad parameters for {name}: {key} is true or false", ERR_USAGE)
         async with lock:
             return await cmd(*args, **params)
 

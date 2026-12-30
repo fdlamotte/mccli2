@@ -1,7 +1,12 @@
 """Commands on a contact: on a companion (given the contact's name) or on a node connection (the node itself)."""
+import re
+
+from meshcore.events import Event
+
 from ..backend_companion import send_cmd, send_msg_acked
 from ..backend_mesh import MeshLink
 from ..helpers.errors import CmdError, ERR_USAGE, cli_reply
+from ..helpers.json_tools import event_to_dict
 from .base import command
 
 @command(applyToContacts=True, key_size=6,
@@ -37,6 +42,49 @@ async def path(mc, contact):
             "out_path_hash_mode" : contact["out_path_hash_mode"],
             "out_path_len" : path_len,
             "out_path" : path}
+
+@command(applyToContacts=True)
+async def contact_change_path(mc, contact, path):
+    """Set the path to a contact.
+
+    node: contact name (companion only)
+    path: hops in hex, like aabb,ccdd, with an optional :mode (bytes per hop, minus 1); 0 for direct
+    """
+    hops, mode = await _parse_path(mc, path)
+    updated = dict(contact)   # meshcore writes the new path in it, even if the device then refuses it
+    res = await mc.commands.change_contact_path(updated, "".join(hops) + (f":{mode}" if hops else ""))
+    if not (isinstance(res, Event) and res.is_error()):
+        contact.update(updated)
+    return res
+
+async def _parse_path(mc, path):
+    """(hops, path hash mode) of a typed path; ([], None) for a direct one."""
+    if path == "0":
+        return [], None
+    bad = CmdError(f"Bad path format {path}", ERR_USAGE)
+    spec, colon, mode = path.partition(":")
+    hops = spec.split(",")
+    if not all(re.fullmatch("(?:[0-9a-fA-F]{2})+", hop) for hop in hops):
+        raise bad
+    if colon:
+        if mode not in ("0", "1", "2", "3"):
+            raise bad
+        mode = int(mode)
+    elif len(hops) > 1:
+        mode = len(hops[0]) // 2 - 1
+    else:   # one block of hex: cut as the device does
+        res = await mc.commands.send_device_query()
+        if res.is_error():
+            error = event_to_dict(res)   # no answer and refused have their own codes
+            raise CmdError(f"could not read the path hash mode: {error['error']}", error["error_code"])
+        mode = res.payload.get("path_hash_mode", 0)
+    width = 2 * (mode + 1)
+    if len(hops) == 1:
+        hops = [spec[i:i + width] for i in range(0, len(spec), width)]
+    # a path is at most 64 bytes and 63 hops
+    if mode > 3 or any(len(hop) != width for hop in hops) or len(hops) > 63 or len(hops) * width > 128:
+        raise bad
+    return hops, mode
 
 @command(applyToContacts=True)
 async def contact_info(mc, contact):

@@ -335,6 +335,28 @@ async def get_channels(mc):
     mc.channels = channels
     return channels
 
+async def set_channel(mc, nb, name, key=None):
+    """Writes channel slot `nb` and puts what the companion then holds in the list; an empty name frees the slot.
+    Without a key, meshcore makes one from the name: only right for a name starting with #."""
+    channels = await get_channels(mc)
+    res = await mc.commands.set_channel(nb, name, key)
+    if res.type != EventType.ERROR:
+        if isinstance(getattr(mc, "mutes", None), dict):
+            mc.mutes.pop(f"ch{nb}", None)   # it was said of the channel that was there
+        res = await mc.commands.get_channel(nb)
+    stray = res.type != EventType.ERROR and res.payload.get("channel_idx", nb) != nb   # the reply to another question
+    if res.type == EventType.ERROR or stray:
+        del mc.channels   # what the slot holds is not known: the list is read again
+        if stray:
+            raise CmdError(f"channel {nb} was written but could not be read back", ERR_DEVICE)
+    else:
+        res.payload["channel_secret"] = res.payload["channel_secret"].hex()
+        preset = (getattr(mc, "preset_scopes", None) or {}).get(res.payload["channel_name"].lower())
+        if preset:   # as a channel read with the list gets it
+            res.payload["scope"] = preset
+        channels[nb] = res.payload
+    return res
+
 async def get_channel_by_name (mc, name):
     if not hasattr(mc, 'channels') :
         await get_channels(mc)

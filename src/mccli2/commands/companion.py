@@ -2,6 +2,7 @@
 import asyncio
 import math
 import random
+import secrets
 import time, datetime
 
 from meshcore.events import EventType
@@ -13,7 +14,7 @@ from ..backend_mesh import MeshLink
 from ..helpers.json_tools import event_to_dict
 from ..backend_companion import connectables_of, resolve_contact
 from ..backend_companion import is_auto_fetching, set_auto_fetch, sync
-from ..backend_companion import set_flood_scope, contacts_of, contact_scope_of, is_muted, set_muted, MIN_PREFIX, get_channels, get_channel_by_name, channels_of
+from ..backend_companion import set_flood_scope, contacts_of, contact_scope_of, is_muted, set_muted, MIN_PREFIX, get_channels, get_channel_by_name, channels_of, set_channel
 from .base import command
 from .contact import login
 
@@ -199,8 +200,55 @@ async def channels(mc):
     """ Get channels from companion """
     return await get_channels(mc)
 
+@command(on=MeshCore)
+async def add_channel(mc, name, channel_key=None):
+    """
+    Add a channel, in the first free slot
+
+    name: channel name
+    channel_key: 32 hex digits, random if not given (see the result); none for a # name, whose key comes from the name
+    """
+    if not isinstance(name, str) or not name:
+        raise CmdError("add_channel needs a name", ERR_USAGE)
+
+    secret = None   # meshcore makes it from the name
+    if channel_key is not None:
+        if name.startswith("#"):
+            raise CmdError("the key of a # channel is made from its name", ERR_USAGE)
+        try:
+            secret = bytes.fromhex(channel_key)
+        except (TypeError, ValueError):
+            secret = b""
+        if len(secret) != 16:
+            raise CmdError("a channel key is 32 hex digits", ERR_USAGE)
+    elif not name.startswith("#"):   # a key made from a plain name could be guessed
+        secret = secrets.token_bytes(16)
+
+    nb = next((c["channel_idx"] for c in await get_channels(mc) if not c["channel_name"]), None)
+    if nb is None:
+        raise CmdError("no free channel slot")
+    return await set_channel(mc, nb, name, secret)
+
 @command(on=MeshCore, complete={"chan": lambda ctx: channels_of(ctx.target)})
-async def chan(mc, chan="0", text=""):
+async def remove_channel(mc, chan):
+    """
+    Remove a channel
+
+    chan: channel number or name
+    """
+    chan = str(chan)
+    if not chan:
+        raise CmdError("remove_channel needs a channel number or name", ERR_USAGE)
+    if chan.isdecimal():
+        nb = int(chan)
+        if nb >= len(await get_channels(mc)):
+            raise CmdError(f"no channel {nb}", ERR_USAGE)
+    else:
+        nb = (await get_channel_by_name(mc, chan))["channel_idx"]
+    return await set_channel(mc, nb, "", bytes(16))
+
+@command(on=MeshCore, complete={"chan": lambda ctx: channels_of(ctx.target)})
+async def chan(mc, chan="0", text="", *, channel_key=None):
     """ 
     Send a message through a channel
 
@@ -218,6 +266,14 @@ async def chan(mc, chan="0", text=""):
     else:
         c = await get_channel_by_name(mc, chan)
         nb = c['channel_idx']
+
+    # a plain send goes by what is already listed: it does not read the channels, nor mind a list cut short
+    channels = await get_channels(mc) if channel_key else getattr(mc, "channels", [])
+    slot = next((c for c in channels if c["channel_idx"] == nb), None)
+    if channel_key and (slot is None or slot.get("channel_secret") != channel_key):   # a chat keeps the key of its channel
+        raise CmdError(f"channel {nb} is not the one of this chat any more: choose it again with to")
+    if slot and not slot["channel_name"]:
+        raise CmdError(f"channel {nb} is empty")
 
     return await mc.commands.send_chan_msg(nb, text)
 

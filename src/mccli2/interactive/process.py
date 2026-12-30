@@ -68,6 +68,11 @@ def has_secret(words):
                         return True
     return False
 
+def takes_secret(name):
+    """Whether one of our commands of that name, of any context, takes a password or a pin."""
+    return any(n == name.lower() and any(p.name in kernel.SECRET_PARAMS for p in user_params(command))
+               for (_, n), command in kernel.COMMANDS.items())
+
 def cut_secret(line):
     """Whether an operator, glued to what is before or after it, is in a command that reaches a secret."""
     words = []
@@ -177,6 +182,8 @@ def process_line(here, line):
                 return parse_cmd(name, command, words, node, conn)
             except ValueError as e:   # a command of ours, badly written: never sent to the node
                 raise ValueError(f"bad parameters for {name}: {e}")
+        if takes_secret(name):   # ours, typed where it does not exist: not to a node, over the air, with its secret
+            raise ValueError(f"not a command here, nothing sent: {name}")
         # not one of ours: the node's CLI may know it, and gets the text as it was typed (without the /node/ of the word)
         fallback_cmd = None if root else sess.fallback_cmd(conn)
         if fallback_cmd is None:

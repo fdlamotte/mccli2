@@ -5,6 +5,7 @@ from meshcore import MeshCore
 from prompt_toolkit import PromptSession
 from prompt_toolkit.formatted_text import ANSI
 from prompt_toolkit.application import in_terminal
+from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.shortcuts import radiolist_dialog
 from prompt_toolkit.patch_stdout import patch_stdout
 
@@ -62,7 +63,17 @@ async def begin(sess, devices=[], init=None, no_init=False):
     sess.display_result = formatter.display_formatted
     sess.display = process_event
     sess.select = select
-    p_sess = PromptSession(completer=MeshCompleter(here, candidates), history=config.open_history(directory))
+    bindings = KeyBindings()
+
+    @bindings.add("escape")
+    def _(event):
+        event.app.current_buffer.cancel_completion()
+
+    p_sess = PromptSession(completer=MeshCompleter(here, candidates),
+                           history=config.open_history(directory),
+                           key_bindings=bindings)
+    p_sess.app.ttimeoutlen = 0.2
+    p_sess.app.timeoutlen = 0.2
     with patch_stdout(raw=True):
         sess.spawn(startup(here, devices, script))
 

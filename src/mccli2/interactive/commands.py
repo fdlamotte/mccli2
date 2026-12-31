@@ -40,6 +40,8 @@ async def formatter (sess, key, command=None, delete=False, empty=False):
         add_formatter(key, command)
     return {"status": "ok"}
 
+formatter.interactive = True
+
 async def unread_of(mc, sess):
     """The muted channels and contacts of a companion, with the number of messages kept of each."""
     counts = sess.kept_counts(mc)
@@ -89,3 +91,5 @@ async def set_prompt(sess, script=None, delete=False):
             raise CmdError(f"bad prompt: {e}")
         sess.prompt = (script, fn)
     return {"status": "ok"}
+
+session_unread.interactive = True

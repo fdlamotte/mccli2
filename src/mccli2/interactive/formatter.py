@@ -122,6 +122,7 @@ def meta:
 _FLAGS = r'src + if ._json then ({value: .value, bits: .bits} | tojson) else .text // "OK" end'
 
 FORMATTERS = {
+    "to": "empty",
     "get": _format_setting,
     "set": _format_setting,
     "contact_flags": _FLAGS,

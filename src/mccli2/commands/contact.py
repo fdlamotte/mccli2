@@ -24,6 +24,23 @@ def _flag_text(flags):
         names.append(f"unknown=0x{unknown:x}")
     return f"0x{flags:02x} ({', '.join(names) if names else 'none'})"
 
+def _complete_flag(ctx):
+    return CONTACT_FLAG_BITS
+
+def _complete_bool(ctx):
+    return ("true", "false")
+
+def _flag_value(value):
+    if isinstance(value, bool):
+        return value
+    if not isinstance(value, str) or value.lower() not in ("0", "1", "true", "false", "yes", "no", "on", "off"):
+        raise ValueError
+    return value.lower() in ("1", "true", "yes", "on")
+
+def _flag_result(flags, json):
+    return {"value": flags, "bits": {name: bool(flags & mask) for name, mask in CONTACT_FLAG_BITS.items()},
+            "text": _flag_text(flags), "_json": json}
+
 @command(applyToContacts=True, key_size=6,
          shorts={"r": "retries", "a": "floodAfter", "f": "maxFlood", "t": "timeout", "n": "noack"})
 async def msg(mc, contact, text, *, retries=0, floodAfter=2, maxFlood=1, timeout=0.0, noack=False):
@@ -103,29 +120,42 @@ async def contact_info(mc, contact):
     """Show a contact."""
     return contact
 
-@command(applyToContacts=True, shorts={"j": "json"})
-async def contact_flags(mc, contact, flags=None, json=False):
+@command(applyToContacts=True, shorts={"j": "json"},
+         complete={"field": _complete_flag, "value": _complete_bool})
+async def contact_flags(mc, contact, field=None, value=None, json=False):
     """Show or set the flags of a contact.
 
-    flags: nothing shows the current flags; decimal values and 0x-prefixed hexadecimal values set them
+    field: nothing shows all flags; a decimal or 0x-prefixed hexadecimal value sets all flags, or a flag name selects one field
+    value: for a named field, its new boolean value
     json: -j; show flags and their bit decomposition as JSON
     """
-    if flags is None:
-        current = contact["flags"]
-        return {"value": current, "bits": {name: bool(current & mask) for name, mask in CONTACT_FLAG_BITS.items()}, "text": _flag_text(current), "_json": json}
-    try:
-        raw = str(flags)
-        flags = int(raw, 16 if raw.lower().startswith("0x") else 10)
-        if not 0 <= flags <= 0xff:
-            raise ValueError
-    except (TypeError, ValueError):
-        raise CmdError(f"invalid flags value: {flags}", ERR_USAGE) from None
+    if field is None:
+        return _flag_result(contact["flags"], json)
+    if field in CONTACT_FLAG_BITS:
+        if value is None:
+            return _flag_result(contact["flags"], json)
+        try:
+            enabled = _flag_value(value)
+        except ValueError:
+            raise CmdError(f"invalid value for flag {field}: {value}", ERR_USAGE) from None
+        flags = contact["flags"] | CONTACT_FLAG_BITS[field] if enabled else contact["flags"] & ~CONTACT_FLAG_BITS[field]
+    else:
+        if value is not None:
+            raise CmdError(f"unknown contact flag: {field}", ERR_USAGE)
+        try:
+            raw = str(field)
+            flags = int(raw, 16 if raw.lower().startswith("0x") else 10)
+            if not 0 <= flags <= 0xff:
+                raise ValueError
+        except (TypeError, ValueError):
+            raise CmdError(f"invalid flags value: {field}", ERR_USAGE) from None
     updated = dict(contact)
     updated["flags"] = flags
     res = await mc.commands.change_contact_flags(updated, flags)
-    if not (isinstance(res, Event) and res.is_error()):
-        contact.update(updated)
-    return res
+    if isinstance(res, Event) and res.is_error():
+        return res
+    contact.update(updated)
+    return _flag_result(flags, json)
 
 @command(applyToContacts=True)
 async def contact_cli(mc, contact, text):

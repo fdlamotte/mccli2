@@ -161,7 +161,8 @@ _NEIGHBOURS = r'''
     src + "Got \(.results_count) neighbours out of \(.neighbours_count):"
     + (if .results_count > 0
        then "\n" + ([.neighbours[] |
-           "[\(.pubkey)] \(.secs_ago | ago), \(.snr)dB"] | join("\n"))
+           (if .name then "[\(.pubkey[0:8])] \(.name)" else "[\(.pubkey)]" end)
+           + " \(.secs_ago | ago), \(.snr)dB"] | join("\n"))
        else ""
        end)
 '''

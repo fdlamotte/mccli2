@@ -12,7 +12,12 @@ async def req_status(link):
 @command(on=MeshLink)
 async def req_neighbours(link):
     """Request node neighbours."""
-    return await link.neighbours()
+    result = await link.neighbours()
+    neighbours = []
+    for neighbour in result["neighbours"]:
+        contact = link.mc.get_contact_by_key_prefix(neighbour["pubkey"])
+        neighbours.append({**neighbour, **({"name": contact["adv_name"]} if contact else {})})
+    return {**result, "neighbours": neighbours}
 
 @command(applyToContacts=True, name="contact_telemetry", key_size=32)
 async def contact_telemetry(mc, contact):

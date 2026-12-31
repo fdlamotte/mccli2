@@ -43,6 +43,7 @@ def format_trace(res):
     return out
 
 ATOMIC_GROUPS = {"coords", "radio", "tuning", "auto_add_config", "telemetry_mode", "gps"}
+TELEMETRY_MODE_NAMES = {0: "no", 1: "dev", 2: "all"}
 
 def _json_value(value, level=0, compact=False):
     if compact or not isinstance(value, dict):
@@ -96,6 +97,10 @@ def _format_setting(res):
         atomic = setting[-1] in ATOMIC_GROUPS or "radio" in setting or "coords" in setting
         if force_json:
             return prefix + _json_value(_named_value(res["setting"], value), compact=True)
+        if res.get("setting") in ("telemetry_mode.base", "telemetry_mode.loc",
+                                  "telemetry_mode.env") and isinstance(value, int):
+            label = TELEMETRY_MODE_NAMES.get(value)
+            return prefix + (f"{label} ({value})" if label else str(value))
         if res.get("setting") == "auto_add_config.config" and isinstance(value, int):
             return prefix + f"0x{value:02x}"
         if setting[-1] == "lpp" and isinstance(value, list):

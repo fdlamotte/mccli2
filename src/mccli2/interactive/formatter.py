@@ -122,6 +122,8 @@ def meta:
 FORMATTERS = {
     "get": _format_setting,
     "set": _format_setting,
+    "contact_flags": r'src + if ._json then ({value: .value, bits: .bits} | tojson) else .text end',
+    "flags": r'src + if ._json then ({value: .value, bits: .bits} | tojson) else .text end',
     "help": format_help,
     "trace": format_trace,
     "contact_trace": format_trace,

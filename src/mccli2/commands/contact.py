@@ -9,10 +9,27 @@ from ..helpers.errors import CmdError, ERR_USAGE, cli_reply
 from ..helpers.json_tools import event_to_dict
 from .base import command
 
+CONTACT_FLAG_BITS = {
+    "starred": 0x01,
+    "telem_base": 0x02,
+    "telem_loc": 0x04,
+    "telem_env": 0x08,
+    "remote_cli": 0x10,
+}
 def _int_value(value):
     if not isinstance(value, str):
         return int(value)
     return int(value, 16 if value.lower().startswith("0x") else 10)
+
+def _flag_bits(flags):
+    return {name: bool(flags & mask) for name, mask in CONTACT_FLAG_BITS.items()}
+
+def _flag_text(flags):
+    names = [name for name, mask in CONTACT_FLAG_BITS.items() if flags & mask]
+    unknown = flags & ~sum(CONTACT_FLAG_BITS.values())
+    if unknown:
+        names.append(f"unknown=0x{unknown:x}")
+    return f"0x{flags:02x} ({', '.join(names) if names else 'none'})"
 
 @command(applyToContacts=True, key_size=6,
          shorts={"r": "retries", "a": "floodAfter", "f": "maxFlood", "t": "timeout", "n": "noack"})
@@ -93,9 +110,16 @@ async def contact_info(mc, contact):
     """Show a contact."""
     return contact
 
-@command(applyToContacts=True)
-async def contact_flags(mc, contact, flags):
-    """Set the flags of a contact; decimal values and 0x-prefixed hexadecimal values are accepted."""
+@command(applyToContacts=True, shorts={"j": "json"})
+async def contact_flags(mc, contact, flags=None, json=False):
+    """Show or set the flags of a contact.
+
+    flags: nothing shows the current flags; decimal values and 0x-prefixed hexadecimal values set them
+    json: -j; show flags and their bit decomposition as JSON
+    """
+    if flags is None:
+        current = contact["flags"]
+        return {"value": current, "bits": _flag_bits(current), "text": _flag_text(current), "_json": json}
     try:
         flags = _int_value(flags)
         if not 0 <= flags <= 0xff:

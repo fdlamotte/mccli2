@@ -42,7 +42,7 @@ def format_trace(res):
             out += f"[{hop['hash']}]"
     return out
 
-ATOMIC_GROUPS = {"coords", "radio", "tuning", "auto_add_config", "telemetry_mode"}
+ATOMIC_GROUPS = {"coords", "radio", "tuning", "auto_add_config", "telemetry_mode", "gps"}
 
 def _json_value(value, level=0, compact=False):
     if compact or not isinstance(value, dict):
@@ -54,13 +54,27 @@ def _json_value(value, level=0, compact=False):
     lines = ["{"]
     items = list(value.items())
     for index, (key, child) in enumerate(items):
-        rendered = _json_value(child, level + 1, key in ATOMIC_GROUPS)
+        rendered = (_json_lpp(child, level + 1)
+                    if key == "lpp" and isinstance(child, list)
+                    else _json_value(child, level + 1, key in ATOMIC_GROUPS))
         child_lines = rendered.splitlines()
         lines.append(f'{child_pad}{json.dumps(str(key), ensure_ascii=False)}: {child_lines[0]}')
         lines.extend(child_lines[1:])
         if index + 1 < len(items):
             lines[-1] += ","
     lines.append(f"{pad}}}")
+    return "\n".join(lines)
+
+def _json_lpp(value, level=0):
+    pad = "  " * level
+    item_pad = "  " * (level + 1)
+    lines = ["["]
+    for index, item in enumerate(value):
+        rendered = json.dumps(item, ensure_ascii=False, separators=(", ", ": "))
+        if index + 1 < len(value):
+            rendered += ","
+        lines.append(f"{item_pad}{rendered}")
+    lines.append(f"{pad}]")
     return "\n".join(lines)
 
 def _named_value(name, value):
@@ -82,6 +96,8 @@ def _format_setting(res):
         atomic = setting[-1] in ATOMIC_GROUPS or "radio" in setting or "coords" in setting
         if force_json:
             return prefix + _json_value(_named_value(res["setting"], value), compact=True)
+        if setting[-1] == "lpp" and isinstance(value, list):
+            return prefix + _json_lpp(value)
         if atomic and not force_json and isinstance(value, dict):
             if "coords" in setting:
                 return prefix + f'{value["lat"]},{value["lon"]}'

@@ -209,6 +209,9 @@ VIEW_GROUPS = {
     for view in VIEW_BINDINGS
     for index in range(1, len(view.split(".")))
 }
+TELEMETRY_NAMES = {"telemetry", "telemetry.lpp", "lpp"}
+SETTABLE_NAME = "settable"
+INFOS_NAME = "infos"
 
 def _device_error(result, method):
     error = event_to_dict(result)
@@ -232,7 +235,34 @@ async def _optional(mc, method):
         return None
     raise _device_error(result, method)
 
-async def _snapshot(mc, include_tuning=False, include_auto=False, include_custom=False):
+def _telemetry_measurement_name(name):
+    return name.lower().replace(" ", "_")
+
+def _telemetry_view(payload):
+    result = {}
+    for reading in payload.get("lpp", []):
+        channel = result.setdefault(f"chan{reading['channel']}", {})
+        channel[_telemetry_measurement_name(reading["type"])] = reading["value"]
+    result["lpp"] = payload.get("lpp", [])
+    if "lpp_undecoded" in payload:
+        result["lpp_undecoded"] = payload["lpp_undecoded"]
+    return result
+
+async def _read_telemetry(mc):
+    return _telemetry_view((await _call(mc, "get_self_telemetry")).payload)
+
+async def _optional_telemetry(mc, include_lpp=True):
+    result = await mc.commands.get_self_telemetry()
+    if isinstance(result, Event) and result.type == EventType.ERROR:
+        return None
+    payload = result.payload if isinstance(result, Event) else result
+    telemetry = _telemetry_view(payload)
+    if not include_lpp:
+        telemetry.pop("lpp", None)
+    return telemetry
+
+async def _snapshot(mc, include_tuning=False, include_auto=False, include_custom=False,
+                    include_telemetry=False, include_telemetry_lpp=True):
     appstart = await _call(mc, "send_appstart")
     result = await _call(mc, "send_device_query")
     info = appstart.payload if isinstance(appstart, Event) else {}
@@ -247,6 +277,10 @@ async def _snapshot(mc, include_tuning=False, include_auto=False, include_custom
         custom = await _optional(mc, "get_custom_vars")
         if custom is not None:
             snapshot["custom"] = custom
+    if include_telemetry:
+        telemetry = await _optional_telemetry(mc, include_telemetry_lpp)
+        if telemetry is not None:
+            snapshot["telemetry"] = telemetry
     return snapshot
 
 def _snapshot_view(snapshot):
@@ -259,7 +293,27 @@ def _snapshot_view(snapshot):
             for part in parts[:-1]:
                 target = target.setdefault(part, {})
             target[parts[-1]] = snapshot[source]
+    if "telemetry" in snapshot:
+        settings["telemetry"] = snapshot["telemetry"]
     return settings
+
+def _params_view(snapshot):
+    settings = _snapshot_view(snapshot)
+    values = {}
+    for name, binding in BINDINGS.items():
+        if (binding.setter is None and binding.group not in GROUPS) or \
+                not binding.view or not binding.view.startswith("params."):
+            continue
+        try:
+            values[name] = _view_value(settings, binding.view)
+        except KeyError:
+            continue
+    return values
+
+def _infos_view(snapshot):
+    settings = _snapshot_view(snapshot)
+    return {name: settings[name] for name in ("name", "public_key", "device", "params", "coords")
+            if name in settings}
 
 def _value(result, key):
     value = result.payload if isinstance(result, Event) else result
@@ -342,7 +396,8 @@ def _view_value(value, path):
     return value
 
 def setting_names(ctx):
-    names = {*BINDINGS, *ALIASES, *GROUPS, *VIEW_BINDINGS, *VIEW_GROUPS}
+    names = {*BINDINGS, *ALIASES, *GROUPS, *VIEW_BINDINGS, *VIEW_GROUPS,
+             *TELEMETRY_NAMES, SETTABLE_NAME, INFOS_NAME}
     top = {"coords": 0, "params": 1, "radio": 2, "tuning": 3, "device": 4}
 
     def order(name):
@@ -360,7 +415,24 @@ async def get(mc, name=None, json=False):
     if name is None:
         return _formatted({"settings": _snapshot_view(
             await _snapshot(mc, include_tuning=True, include_auto=True,
-                            include_custom=True))}, json)
+                            include_custom=True, include_telemetry=True,
+                            include_telemetry_lpp=False))}, json)
+    if name in TELEMETRY_NAMES or name.startswith("telemetry."):
+        telemetry = await _read_telemetry(mc)
+        path = "telemetry" if name == "telemetry" else name.removeprefix("telemetry.")
+        if name == "lpp":
+            path = "lpp"
+        try:
+            value = _view_value(telemetry, path) if path != "telemetry" else telemetry
+        except (KeyError, TypeError):
+            raise CmdError(f"companion does not report {name}", ERR_DEVICE) from None
+        return _formatted({"setting": name, "value": value}, json)
+    if name == SETTABLE_NAME:
+        return _formatted({"setting": name, "value": _params_view(await _snapshot(
+            mc, include_tuning=True, include_auto=True))}, json)
+    if name == INFOS_NAME:
+        return _formatted({"setting": name, "value": _infos_view(await _snapshot(
+            mc, include_tuning=True, include_auto=True))}, json)
     name, binding = _resolve(name)
     if binding is not None:
         return _formatted({"setting": name, "value": await _read_binding(mc, binding)}, json)

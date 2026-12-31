@@ -19,6 +19,23 @@ from ..backend_companion import set_flood_scope, scope_of, contacts_of, contact_
 from .base import command
 from .contact import login
 
+def _discover_types(value):
+    try:
+        types = int(value)
+    except (TypeError, ValueError):
+        value = str(value).lower()
+        if value == "all":
+            return 0xFF
+        types = 0
+        for name, mask in (("rep", 4), ("rpt", 4), ("cli", 2), ("comp", 2), ("room", 8), ("sens", 16)):
+            if name in value:
+                types |= mask
+        if not types:
+            raise CmdError("type is a number, all, rep, cli, room or sens", ERR_USAGE)
+    if not 0 <= types <= 0xFF:
+        raise CmdError("type is from 0 to 255", ERR_USAGE)
+    return types
+
 @command(on=MeshCore)
 async def infos(mc):
     """Show companion infos."""
@@ -46,26 +63,38 @@ async def contacts(mc):
     """List contacts."""
     return {"contacts": await load_contacts(mc)}
 
-@command(on=MeshCore, session=True)
-async def node_discover(mc, session, timeout=5.0):
+@command(on=MeshCore, session=True, shorts={"f": "full", "t": "type", "j": "json"})
+async def node_discover(mc, session, timeout=5.0, full=False, type="all", json=False):
     """Discover nodes in range.
 
     timeout: seconds to wait for answers
+    full: -f; show full public keys instead of prefixes
+    type: -t; node types to discover: all, rep, cli, room, sens, or a numeric bitmask
+    json: -j; show the discovered nodes as JSON
     """
     if not (isinstance(timeout, (int, float)) and 0 <= timeout < math.inf):   # before anything is sent
         raise CmdError("timeout is a number of seconds, 0 or more", ERR_USAGE)
+    types = _discover_types(type)
     tag = random.randint(1, 0xFFFFFFFF)
     source = session.name_of(mc)
-    emit = session.emitter()   # the callback runs in another task: it must not look for the sink there
+    nodes = []
+
+    def on_response(ev):
+        node = event_to_dict(ev)
+        if contact := mc.get_contact_by_key_prefix(node.get("pubkey", "")):
+            node["name"] = contact["adv_name"]
+        nodes.append(node)
+        session.emit({**node, "_full": full}, source)
+
     # subscribe BEFORE sending; responses carry the tag as hex of its 4 LE bytes
     sub = mc.subscribe(EventType.DISCOVER_RESPONSE,            # results, emitted as they arrive
-                       lambda ev: emit({**event_to_dict(ev), "source": source}),
+                       on_response,
                        {"tag": tag.to_bytes(4, "little").hex()})
     try:
-        res = await mc.commands.send_node_discover_req(0xFF, tag=tag)
+        res = await mc.commands.send_node_discover_req(types, tag=tag, prefix_only=not full)
         if not res.is_error():
             await asyncio.sleep(timeout)
-        return res
+        return {"nodes": nodes, "_json": json} if not res.is_error() else res
     finally:
         sub.unsubscribe()
 

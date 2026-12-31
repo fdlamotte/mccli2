@@ -120,6 +120,13 @@ def meta:
 """
 
 _FLAGS = r'src + if ._json then ({value: .value, bits: .bits} | tojson) else .text // "OK" end'
+_NODE_DISCOVER = r'''
+    src + ((if ._full then .pubkey else (.name // .pubkey[0:16]) end) | clean)
+    + " " + (["NONE", "CLI", "REP", "ROOM", "SENS"][.node_type] // ("t:" + (.node_type | tostring)))
+    + " SNR: " + (.SNR_in | tostring)
+    + "->" + (.SNR | tostring)
+    + " RSSI: ->" + (.RSSI | tostring)
+'''
 
 FORMATTERS = {
     "to": "empty",
@@ -127,6 +134,17 @@ FORMATTERS = {
     "set": _format_setting,
     "contact_flags": _FLAGS,
     "flags": _FLAGS,
+    "node_discover": r'''
+        . as $result
+        | if $result._json
+          then ($result | src) + "["
+             + (if ($result.nodes | length) == 0
+                then "]"
+                else "\n" + ($result.nodes | map(del(.mc_event_name, .mc_event_id, .tag) | tojson) | join("\n")) + "]"
+                end)
+          else ($result | src) + "discover ended, \($result.nodes | length) nodes found"
+          end''',
+    "DISCOVER_RESPONSE": _NODE_DISCOVER,
     "help": format_help,
     "trace": format_trace,
     "contact_trace": format_trace,

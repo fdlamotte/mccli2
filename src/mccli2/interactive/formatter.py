@@ -163,7 +163,7 @@ FORMATTERS = {
           then ($result | src) + "["
              + (if ($result.nodes | length) == 0
                 then "]"
-                else "\n" + ($result.nodes | map(del(.mc_event_name, .mc_event_id, .tag) | tojson) | join("\n")) + "]"
+                else "\n" + ($result.nodes | map(del(.mc_event_name, .mc_event_id, .tag) | tojson) | join(",\n")) + "]"
                 end)
           else ($result | src) + "discover ended, \($result.nodes | length) nodes found"
           end''',

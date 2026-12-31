@@ -66,7 +66,7 @@ async def reset_path(mc, contact):
     return await mc.commands.reset_path(contact)
 
 @command(applyToContacts=True)
-async def contact_path(mc, contact, path=None):
+async def path(mc, contact, path=None):
     """Show or set the path to a contact.
 
     node: contact name (companion only)

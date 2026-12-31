@@ -192,13 +192,6 @@ Mute a contact on this companion: its messages are kept, and shown when unmuted 
 
 - `node`: contact name; nothing lists the muted ones
 
-### `contact_path <node> [path=None]`
-
-Show or set the path to a contact.
-
-- `node`: contact name (companion only)
-- `path`: nothing shows the current path; hops in hex, like aabb,ccdd, with an optional :mode (bytes per hop, minus 1), or 0 for direct
-
 ### `contact_scope [node=None] [scope=None]`
 
 Scope of a contact on this companion, applied when entering its chat with `to`
@@ -273,6 +266,13 @@ Discover nodes in range.
 
 - `timeout`: seconds to wait for answers
 
+### `path <node> [path=None]`
+
+Show or set the path to a contact.
+
+- `node`: contact name (companion only)
+- `path`: nothing shows the current path; hops in hex, like aabb,ccdd, with an optional :mode (bytes per hop, minus 1), or 0 for direct
+
 ### `remove_channel <chan>`
 
 Remove a channel
@@ -334,13 +334,6 @@ Short options: `-j` = `--json`
 
 Show a contact.
 
-### `contact_path [path=None]`
-
-Show or set the path to a contact.
-
-- `node`: contact name (companion only)
-- `path`: nothing shows the current path; hops in hex, like aabb,ccdd, with an optional :mode (bytes per hop, minus 1), or 0 for direct
-
 ### `contact_trace [toDest=False]`
 
 Trace the path to a contact and back, to get the SNR at each hop.
@@ -375,6 +368,13 @@ Send a message, and wait for its ack.
 - `noack`: -n; send once and do not wait for the ack
 
 Short options: `-r` = `--retries`, `-a` = `--floodAfter`, `-f` = `--maxFlood`, `-t` = `--timeout`, `-n` = `--noack`
+
+### `path [path=None]`
+
+Show or set the path to a contact.
+
+- `node`: contact name (companion only)
+- `path`: nothing shows the current path; hops in hex, like aabb,ccdd, with an optional :mode (bytes per hop, minus 1), or 0 for direct
 
 ### `req_status`
 

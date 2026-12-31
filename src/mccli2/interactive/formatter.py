@@ -134,6 +134,13 @@ def when:
   . as $t
   | strflocaltime(if (now - $t | fabs) < 86400 then "%H:%M" else "%y-%m-%d %H:%M" end);
 
+def ago:
+  if . >= 86400 then ((. / 86400) | floor | tostring) + "d ago"
+  elif . >= 3600 then ((. / 3600) | floor | tostring) + "h ago"
+  elif . >= 60 then ((. / 60) | floor | tostring) + "m ago"
+  else (tostring + "s")
+  end;
+
 # "(time,hops,snr)" of a received message; D: direct, without flooding
 def meta:
   [ (.sender_timestamp | numbers | when),
@@ -149,6 +156,14 @@ _NODE_DISCOVER = r'''
     + " SNR: " + (.SNR_in | tostring)
     + "->" + (.SNR | tostring)
     + " RSSI: ->" + (.RSSI | tostring)
+'''
+_NEIGHBOURS = r'''
+    src + "Got \(.results_count) neighbours out of \(.neighbours_count):"
+    + (if .results_count > 0
+       then "\n" + ([.neighbours[] |
+           "[\(.pubkey)] \(.secs_ago | ago), \(.snr)dB"] | join("\n"))
+       else ""
+       end)
 '''
 
 FORMATTERS = {
@@ -168,6 +183,7 @@ FORMATTERS = {
           else ($result | src) + "discover ended, \($result.nodes | length) nodes found"
           end''',
     "DISCOVER_RESPONSE": _NODE_DISCOVER,
+    "req_neighbours": _NEIGHBOURS,
     "help": format_help,
     "trace": format_trace,
     "contact_trace": format_trace,

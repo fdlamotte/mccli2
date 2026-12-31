@@ -71,6 +71,9 @@ class MeshLink:
     async def telemetry(self):
         return await self._request(self.mc.commands.req_telemetry_sync)
 
+    async def neighbours(self):
+        return await self._request(self.mc.commands.fetch_all_neighbours)
+
     async def _request(self, binary_request):
         res = await binary_request(self.contact)
         if res is None:

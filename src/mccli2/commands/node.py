@@ -9,6 +9,11 @@ async def req_status(link):
     """Request node status."""
     return await link.status()
 
+@command(on=MeshLink)
+async def req_neighbours(link):
+    """Request node neighbours."""
+    return await link.neighbours()
+
 @command(applyToContacts=True, name="contact_telemetry", key_size=32)
 async def contact_telemetry(mc, contact):
     """Request node telemetry."""

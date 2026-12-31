@@ -96,6 +96,8 @@ def _format_setting(res):
         atomic = setting[-1] in ATOMIC_GROUPS or "radio" in setting or "coords" in setting
         if force_json:
             return prefix + _json_value(_named_value(res["setting"], value), compact=True)
+        if res.get("setting") == "auto_add_config.config" and isinstance(value, int):
+            return prefix + f"0x{value:02x}"
         if setting[-1] == "lpp" and isinstance(value, list):
             return prefix + _json_lpp(value)
         if atomic and not force_json and isinstance(value, dict):

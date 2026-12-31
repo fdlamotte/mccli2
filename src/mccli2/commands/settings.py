@@ -108,6 +108,15 @@ def _auto_add_config(_name, value):
             pass
     return {"config": _int("auto_add_config", value)}
 
+def _auto_add_bit(name):
+    return AUTO_ADD_BITS[name.rsplit(".", 1)[1]]
+
+def _auto_add_hops(name, value):
+    value = _int(name, value)
+    if not 0 <= value <= 64:
+        _usage(name, "needs a value from 0 to 64")
+    return value
+
 @dataclass(frozen=True)
 class Binding:
     source: str
@@ -212,6 +221,17 @@ VIEW_GROUPS = {
 TELEMETRY_NAMES = {"telemetry", "telemetry.lpp", "lpp"}
 SETTABLE_NAME = "settable"
 INFOS_NAME = "infos"
+AUTO_ADD_BITS = {
+    "overwrite_oldest": 0x01,
+    "chat": 0x02,
+    "repeater": 0x04,
+    "room": 0x08,
+    "sensor": 0x10,
+}
+AUTO_ADD_NAMES = {f"auto_add_config.{name}" for name in AUTO_ADD_BITS} | {
+    "auto_add_config.config",
+    "auto_add_config.max_hops",
+}
 
 def _device_error(result, method):
     error = event_to_dict(result)
@@ -301,13 +321,21 @@ def _params_view(snapshot):
     settings = _snapshot_view(snapshot)
     values = {}
     for name, binding in BINDINGS.items():
-        if (binding.setter is None and binding.group not in GROUPS) or \
-                not binding.view or not binding.view.startswith("params."):
+        if ((binding.setter is None and binding.group not in GROUPS) or
+                not binding.view or
+                not binding.view.startswith(("params.", "coords."))):
             continue
         try:
             values[name] = _view_value(settings, binding.view)
         except KeyError:
             continue
+    auto_add = values.get("auto_add_config")
+    if auto_add is not None:
+        values["auto_add_config.config"] = auto_add["config"]
+        for name, bit in AUTO_ADD_BITS.items():
+            values[f"auto_add_config.{name}"] = bool(auto_add["config"] & bit)
+        if "max_hops" in auto_add:
+            values["auto_add_config.max_hops"] = auto_add["max_hops"]
     return values
 
 def _infos_view(snapshot):
@@ -397,7 +425,7 @@ def _view_value(value, path):
 
 def setting_names(ctx):
     names = {*BINDINGS, *ALIASES, *GROUPS, *VIEW_BINDINGS, *VIEW_GROUPS,
-             *TELEMETRY_NAMES, SETTABLE_NAME, INFOS_NAME}
+             *TELEMETRY_NAMES, *AUTO_ADD_NAMES, SETTABLE_NAME, INFOS_NAME}
     top = {"coords": 0, "params": 1, "radio": 2, "tuning": 3, "device": 4}
 
     def order(name):
@@ -433,6 +461,15 @@ async def get(mc, name=None, json=False):
     if name == INFOS_NAME:
         return _formatted({"setting": name, "value": _infos_view(await _snapshot(
             mc, include_tuning=True, include_auto=True))}, json)
+    if name in AUTO_ADD_NAMES:
+        config = await _call(mc, "get_autoadd_config")
+        if name == "auto_add_config.config":
+            value = config.payload["config"]
+        elif name == "auto_add_config.max_hops":
+            value = config.payload.get("max_hops", 0)
+        else:
+            value = bool(config.payload["config"] & _auto_add_bit(name))
+        return _formatted({"setting": name, "value": value}, json)
     name, binding = _resolve(name)
     if binding is not None:
         return _formatted({"setting": name, "value": await _read_binding(mc, binding)}, json)
@@ -460,6 +497,25 @@ async def get(mc, name=None, json=False):
 @command(on=MeshCore, shorts={"j": "json"}, complete={"name": setting_names})
 async def set(mc, name, value, json=False):
     """Set a companion setting, or fall back to the companion CLI."""
+    if name in AUTO_ADD_NAMES:
+        current = await _call(mc, "get_autoadd_config")
+        payload = current.payload
+        config = payload["config"]
+        if name == "auto_add_config.config":
+            value = _int(name, value)
+            if not 0 <= value <= 0xFF:
+                _usage(name, "needs a value from 0 to 255")
+            config = value
+        elif name == "auto_add_config.max_hops":
+            value = _auto_add_hops(name, value)
+        else:
+            value = _bool(name, value)
+            bit = _auto_add_bit(name)
+            config = config | bit if value else config & ~bit
+        args = (config, value) if name == "auto_add_config.max_hops" else (
+            (config, payload["max_hops"]) if "max_hops" in payload else (config,))
+        await _call(mc, "set_autoadd_config", *args)
+        return _formatted({"setting": name, "value": value}, json)
     name, binding = _resolve(name)
     if binding is not None:
         result = await _write_binding(mc, name, binding, value)

@@ -172,11 +172,12 @@ Short options: `-p` = `--password`, `-t` = `--timeout`, `-a` = `--nowait`
 
 Run a line in a contact's CLI.
 
-### `contact_flags <node> [flags=None] [json=False]`
+### `contact_flags <node> [field=None] [value=None] [json=False]`
 
 Show or set the flags of a contact.
 
-- `flags`: nothing shows the current flags; decimal values and 0x-prefixed hexadecimal values set them
+- `field`: nothing shows all flags; a decimal or 0x-prefixed hexadecimal value sets all flags, or a flag name selects one field
+- `value`: for a named field, its new boolean value
 - `json`: -j; show flags and their bit decomposition as JSON
 
 Short options: `-j` = `--json`
@@ -284,9 +285,9 @@ Reset the path to a contact.
 
 ### `scope [scope=None] [force_unscoped=False]`
 
-Sets scope
+Show or set the scope
 
-- `scope`: scope name, 0 or nothing resets and * forces unscope msgs
+- `scope`: nothing shows it; a scope name sets it, 0 goes back to the device default, * sends unscoped
 - `force_unscoped`: same as *
 
 Short options: `-u` = `--force_unscoped`
@@ -319,11 +320,12 @@ Run a line in the node's CLI (used for unknown commands).
 
 Run a line in a contact's CLI.
 
-### `contact_flags [flags=None] [json=False]`
+### `contact_flags [field=None] [value=None] [json=False]`
 
 Show or set the flags of a contact.
 
-- `flags`: nothing shows the current flags; decimal values and 0x-prefixed hexadecimal values set them
+- `field`: nothing shows all flags; a decimal or 0x-prefixed hexadecimal value sets all flags, or a flag name selects one field
+- `value`: for a named field, its new boolean value
 - `json`: -j; show flags and their bit decomposition as JSON
 
 Short options: `-j` = `--json`

@@ -7,6 +7,7 @@ import time, datetime
 
 from meshcore.events import EventType
 from meshcore import MeshCore
+from meshcore.events import Event
 from meshcore.packets import AdvType
 
 from ..helpers.errors import CmdError, ERR_USAGE, ERR_NO_REPLY, ERR_DEVICE, cli_reply
@@ -14,7 +15,7 @@ from ..backend_mesh import MeshLink
 from ..helpers.json_tools import event_to_dict
 from ..backend_companion import connectables_of, load_contacts, resolve_contact
 from ..backend_companion import is_auto_fetching, set_auto_fetch, sync
-from ..backend_companion import set_flood_scope, contacts_of, contact_scope_of, is_muted, set_muted, MIN_PREFIX, get_channels, get_channel_by_name, channels_of, set_channel
+from ..backend_companion import set_flood_scope, scope_of, contacts_of, contact_scope_of, is_muted, set_muted, MIN_PREFIX, get_channels, get_channel_by_name, channels_of, set_channel
 from .base import command
 from .contact import login
 
@@ -290,18 +291,26 @@ async def advert(mc, flood=False):
     """
     return await mc.commands.send_advert(flood)
 
+async def scope_report(mc):
+    """The scope set from here (None: none, the device default applies) and the default of the device."""
+    res = await mc.commands.get_default_flood_scope()
+    default = res.payload.get("scope_name") if isinstance(res, Event) and res.type != EventType.ERROR else None
+    return {"scope": scope_of(mc, "current_scope") or None, "default": default or None}
+
 @command(on=MeshCore, shorts={"u":"force_unscoped"})
 async def scope(mc, scope=None, force_unscoped=False):
     """
-    Sets scope
-    
-    scope: scope name, 0 or nothing resets and * forces unscope msgs
+    Show or set the scope
+
+    scope: nothing shows it; a scope name sets it, 0 goes back to the device default, * sends unscoped
     force_unscoped: same as *
     """
-    res = await set_flood_scope(mc, scope, force_unscoped)
-    if res is not None and res.type != EventType.ERROR:
+    if scope is not None or force_unscoped:
+        res = await set_flood_scope(mc, scope, force_unscoped)
+        if res is None or res.type == EventType.ERROR:
+            return res
         mc.base_scope = mc.current_scope
-    return res
+    return await scope_report(mc)
 
 @command(session=True, everywhere=True)
 async def preset_scope(sess, name=None, scope=None):

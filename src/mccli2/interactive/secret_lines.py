@@ -29,11 +29,9 @@ def has_secret(words):
 def has_cli_secret(words):
     """Whether a CLI line carries a secret, quoted as one word or not, after a contact's name or not."""
     name = words[0].rpartition("/")[2].lower()
-    if name not in ("cmd", "cli", "contact_cli", "contact_set"):
+    if name not in ("cmd", "cli", "contact_cli"):
         return False
     lines = (words[1:], words[2:])
-    if name == "contact_set":   # the field and value of a `set` line
-        lines = [["set", *line] for line in lines]
     return any(SECRET_LINE.match(" ".join(line) + " ") for line in lines)
 
 def takes_secret(name):

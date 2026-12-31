@@ -69,28 +69,35 @@ def _named_value(name, value):
         result = {part: result}
     return result
 
+def _source_prefix(res):
+    source = res.get("source")
+    return f"\033[32m[{source}]\033[0m " if source else ""
+
+def _format_setting(res):
+    prefix = _source_prefix(res)
+    force_json = res.get("_json", False)
+    if "value" in res:
+        value = res["value"]
+        setting = res.get("setting", "").split(".")
+        atomic = setting[-1] in ATOMIC_GROUPS or "radio" in setting or "coords" in setting
+        if force_json:
+            return prefix + _json_value(_named_value(res["setting"], value), compact=True)
+        if atomic and not force_json and isinstance(value, dict):
+            if "coords" in setting:
+                return prefix + f'{value["lat"]},{value["lon"]}'
+            if "radio" in setting:
+                values = [value[key] for key in ("freq", "bw", "sf", "cr")]
+                if "repeat" in value:
+                    values.append("on" if value["repeat"] else "off")
+                return prefix + ",".join(map(str, values))
+        if isinstance(value, str):
+            return prefix + value
+        return prefix + _json_value(value, compact=atomic or force_json)
+    if "settings" in res:
+        return prefix + _json_value(res["settings"])
+    return res
+
 def _default_result(res):
-    if res.get("req", {}).get("cmd") in ("get", "set", "contact_get"):
-        force_json = res.get("_json", False)
-        if "value" in res:
-            value = res["value"]
-            setting = res.get("setting", "").split(".")
-            atomic = setting[-1] in ATOMIC_GROUPS or "radio" in setting or "coords" in setting
-            if force_json:
-                return _json_value(_named_value(res["setting"], value), compact=True)
-            if atomic and not force_json and isinstance(value, dict):
-                if "coords" in setting:
-                    return f'{value["lat"]},{value["lon"]}'
-                if "radio" in setting:
-                    values = [value[key] for key in ("freq", "bw", "sf", "cr")]
-                    if "repeat" in value:
-                        values.append("on" if value["repeat"] else "off")
-                    return ",".join(map(str, values))
-            if isinstance(value, str):
-                return value
-            return _json_value(value, compact=atomic or force_json)
-        if "settings" in res:
-            return _json_value(res["settings"])
     return res
 
 COLORS = {"green": 32, "yellow": 33, "cyan": 36, "red": 31, "blue": 34, "magenta": 35, "bold": 1, "bgray": "1;38;5;247", "gray": "38;5;247", "dgreen": "38;5;22"}
@@ -113,6 +120,8 @@ def meta:
 """
 
 FORMATTERS = {
+    "get": _format_setting,
+    "set": _format_setting,
     "help": format_help,
     "trace": format_trace,
     "contact_trace": format_trace,

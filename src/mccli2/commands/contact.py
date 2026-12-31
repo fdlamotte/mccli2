@@ -16,13 +16,6 @@ CONTACT_FLAG_BITS = {
     "telem_env": 0x08,
     "remote_cli": 0x10,
 }
-def _int_value(value):
-    if not isinstance(value, str):
-        return int(value)
-    return int(value, 16 if value.lower().startswith("0x") else 10)
-
-def _flag_bits(flags):
-    return {name: bool(flags & mask) for name, mask in CONTACT_FLAG_BITS.items()}
 
 def _flag_text(flags):
     names = [name for name, mask in CONTACT_FLAG_BITS.items() if flags & mask]
@@ -60,7 +53,7 @@ async def contact_path(mc, contact, path=None):
     """Show or set the path to a contact.
 
     node: contact name (companion only)
-    path: nothing shows the current path; hops in hex, like aabb,ccdd, with an optional :mode (bytes per hop), or 0 for direct
+    path: nothing shows the current path; hops in hex, like aabb,ccdd, with an optional :mode (bytes per hop, minus 1), or 0 for direct
     """
     if path is not None:
         hops, mode = await _parse_path(mc, path)
@@ -119,9 +112,10 @@ async def contact_flags(mc, contact, flags=None, json=False):
     """
     if flags is None:
         current = contact["flags"]
-        return {"value": current, "bits": _flag_bits(current), "text": _flag_text(current), "_json": json}
+        return {"value": current, "bits": {name: bool(current & mask) for name, mask in CONTACT_FLAG_BITS.items()}, "text": _flag_text(current), "_json": json}
     try:
-        flags = _int_value(flags)
+        raw = str(flags)
+        flags = int(raw, 16 if raw.lower().startswith("0x") else 10)
         if not 0 <= flags <= 0xff:
             raise ValueError
     except (TypeError, ValueError):

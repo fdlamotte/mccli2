@@ -168,6 +168,19 @@ Connect to a repeater, room or sensor via the companion.
 
 Short options: `-p` = `--password`, `-t` = `--timeout`, `-a` = `--nowait`
 
+### `contact_cli <node> <text>`
+
+Run a line in a contact's CLI.
+
+### `contact_flags <node> [flags=None] [json=False]`
+
+Show or set the flags of a contact.
+
+- `flags`: nothing shows the current flags; decimal values and 0x-prefixed hexadecimal values set them
+- `json`: -j; show flags and their bit decomposition as JSON
+
+Short options: `-j` = `--json`
+
 ### `contact_info <node>`
 
 Show a contact.
@@ -177,6 +190,13 @@ Show a contact.
 Mute a contact on this companion: its messages are kept, and shown when unmuted or on entering its chat with `to`
 
 - `node`: contact name; nothing lists the muted ones
+
+### `contact_path <node> [path=None]`
+
+Show or set the path to a contact.
+
+- `node`: contact name (companion only)
+- `path`: nothing shows the current path; hops in hex, like aabb,ccdd, with an optional :mode (bytes per hop, minus 1), or 0 for direct
 
 ### `contact_scope [node=None] [scope=None]`
 
@@ -252,10 +272,6 @@ Discover nodes in range.
 
 - `timeout`: seconds to wait for answers
 
-### `path <node>`
-
-Show the path to a contact.
-
 ### `remove_channel <chan>`
 
 Remove a channel
@@ -299,9 +315,29 @@ Usable when the current connection is a MeshLink.
 
 Run a line in the node's CLI (used for unknown commands).
 
+### `contact_cli <text>`
+
+Run a line in a contact's CLI.
+
+### `contact_flags [flags=None] [json=False]`
+
+Show or set the flags of a contact.
+
+- `flags`: nothing shows the current flags; decimal values and 0x-prefixed hexadecimal values set them
+- `json`: -j; show flags and their bit decomposition as JSON
+
+Short options: `-j` = `--json`
+
 ### `contact_info`
 
 Show a contact.
+
+### `contact_path [path=None]`
+
+Show or set the path to a contact.
+
+- `node`: contact name (companion only)
+- `path`: nothing shows the current path; hops in hex, like aabb,ccdd, with an optional :mode (bytes per hop, minus 1), or 0 for direct
 
 ### `contact_trace [toDest=False]`
 
@@ -337,10 +373,6 @@ Send a message, and wait for its ack.
 - `noack`: -n; send once and do not wait for the ack
 
 Short options: `-r` = `--retries`, `-a` = `--floodAfter`, `-f` = `--maxFlood`, `-t` = `--timeout`, `-n` = `--noack`
-
-### `path`
-
-Show the path to a contact.
 
 ### `req_status`
 

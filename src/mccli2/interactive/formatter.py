@@ -33,7 +33,7 @@ def format_help(res):
 
 def format_trace(res):
     """A trace as meshcore-cli shows it in classic mode: →SNR→[hash]→SNR→"""
-    out = f"\033[32m[{res['source']}]\033[0m " if res.get("source") else " "
+    out = _source_prefix(res)
     for hop in res.get("path", []):
         snr = hop["snr"]
         color = "1;32" if snr >= 10 else "1;31" if snr <= 0 else "1;38;5;247"   # good, bad, else
@@ -42,7 +42,7 @@ def format_trace(res):
             out += f"[{hop['hash']}]"
     return out
 
-ATOMIC_GROUPS = {"coords", "adv_coords", "radio", "tuning", "auto_add_config", "telemetry_mode"}
+ATOMIC_GROUPS = {"coords", "radio", "tuning", "auto_add_config", "telemetry_mode"}
 
 def _json_value(value, level=0, compact=False):
     if compact or not isinstance(value, dict):
@@ -119,11 +119,13 @@ def meta:
   | if length > 0 then "(\(join(",")))" else "" end;
 """
 
+_FLAGS = r'src + if ._json then ({value: .value, bits: .bits} | tojson) else .text // "OK" end'
+
 FORMATTERS = {
     "get": _format_setting,
     "set": _format_setting,
-    "contact_flags": r'src + if ._json then ({value: .value, bits: .bits} | tojson) else .text end',
-    "flags": r'src + if ._json then ({value: .value, bits: .bits} | tojson) else .text end',
+    "contact_flags": _FLAGS,
+    "flags": _FLAGS,
     "help": format_help,
     "trace": format_trace,
     "contact_trace": format_trace,
@@ -144,8 +146,8 @@ FORMATTERS = {
     "disconnected": r'src + ("connection lost (\(.reason | clean)): \(.closed | map(clean) | join(", "))" | red)',
     "cmd": r'src + (.text)',
     "cli": r'src + (.text)',
-    "error": '"error: \\(.error | clean)"',
-    "connect.error": '"could not connect: \\(.error | clean)"',
+    "error": 'src + "error: \\(.error | clean)"',
+    "connect.error": 'src + "could not connect: \\(.error | clean)"',
     "msg": "empty",
     "msg_retry": (r'src + "\(.reason | clean) (\(.node | clean)), attempt \(.attempt)/\(.attempts)"'
         r' + if .flood then " (flood)" else "" end'),

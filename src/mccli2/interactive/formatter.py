@@ -247,7 +247,8 @@ def jq_formatter(script):
 
 def display_formatted(res):
     res = printable(res)   # names, texts and errors come from other nodes; custom formatters get them too
-    cmd = res.get("req", {}).get("cmd") or res.get("mc_event_name") or res.get("event")
+    cmd = ("cli" if res.get("mc_event_name") == "CLI_REPLY"
+           else res.get("req", {}).get("cmd") or res.get("mc_event_name") or res.get("event"))
     name = cmd
     if "error" in res and "connected" not in res:   # connected with a failed login: told as a connect
         name = f"{cmd}.error" if f"{cmd}.error" in FORMATTERS else "error"

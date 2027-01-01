@@ -272,3 +272,8 @@ async def login(mc, contact, password="", timeout=0.0, nowait=False):
         return {"login": "sent", "node": link.contact["adv_name"], **({"dropped": dropped} if dropped else {})}
     await link.login(password, timeout)
     return {"logged_in": link.contact["adv_name"]}
+
+@command(applyToContacts=True)
+async def logout(mc, contact):
+    """Log out from a repeater, room or sensor."""
+    return await mc.commands.send_logout(contact)

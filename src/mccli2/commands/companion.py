@@ -57,6 +57,8 @@ def _pending_contact(mc, value):
 async def _write_contact(mc, key, node_type, name):
     if not isinstance(key, str) or len(key) != 64:
         raise CmdError("key must be a 64-character hexadecimal public key", ERR_USAGE)
+    if len(str(name).encode()) > 31:
+        raise CmdError("name must be at most 31 bytes", ERR_USAGE)
     try:
         bytes.fromhex(key)
         node_type = int(node_type, 0) if isinstance(node_type, str) else int(node_type)
@@ -64,6 +66,9 @@ async def _write_contact(mc, key, node_type, name):
         raise CmdError("type must be a number from 0 to 255", ERR_USAGE) from None
     if not 0 <= node_type <= 0xff:
         raise CmdError("type must be a number from 0 to 255", ERR_USAGE)
+    await load_contacts(mc)
+    if key.lower() in mc.contacts:
+        raise CmdError("contact already exists; use the contact management command to update it", ERR_USAGE)
     contact = {
         "public_key": key.lower(),
         "type": node_type,
@@ -110,9 +115,11 @@ async def contacts(mc):
     """List contacts."""
     return {"contacts": await load_contacts(mc)}
 
-@command(on=MeshCore, available=_manual_add_enabled)
+@command(on=MeshCore)
 async def add_contact(mc, key, type, name):
     """Add a contact manually."""
+    if not _manual_add_enabled(mc):
+        raise CmdError("add_contact requires manual_add_contacts to be enabled", ERR_USAGE)
     return await _write_contact(mc, key, type, name)
 
 @command(on=MeshCore, available=_manual_add_enabled,

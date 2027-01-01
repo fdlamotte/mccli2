@@ -8,7 +8,7 @@ from meshcore.packets import AdvType
 from ..backend_companion import send_cmd, send_msg_acked
 from ..backend_mesh import MeshLink
 from ..helpers.duration import parse_duration
-from ..helpers.errors import CmdError, ERR_USAGE, cli_reply
+from ..helpers.errors import CmdError, ERR_NO_REPLY, ERR_USAGE, cli_reply
 from ..helpers.json_tools import event_to_dict
 from .base import command
 
@@ -66,6 +66,12 @@ def _min_deltas(value):
         raise CmdError("min_deltas must use channel:type:value entries", ERR_USAGE) from None
     return result
 
+def _require_reply(contact, result):
+    if result is None:
+        name = contact.get("adv_name") if isinstance(contact, dict) else str(contact)[:12]
+        raise CmdError(f"no answer from {name} (is the companion in its ACL? try login)", ERR_NO_REPLY)
+    return result
+
 @command(applyToContacts=True, key_size=6,
          shorts={"r": "retries", "a": "floodAfter", "f": "maxFlood", "t": "timeout", "n": "noack"})
 async def msg(mc, contact, text, *, retries=0, floodAfter=2, maxFlood=1, timeout=0.0, noack=False):
@@ -97,7 +103,7 @@ async def req_mma(mc, contact, begin, end):
         raise CmdError("begin must be greater than end", ERR_USAGE)
     if isinstance(contact, dict):
         return await MeshLink(mc, contact, None).mma(start, finish)
-    return await mc.commands.req_mma_sync(contact, start, finish)
+    return _require_reply(contact, await mc.commands.req_mma_sync(contact, start, finish))
 
 @command(applyToContacts=True, name="contact_sub_telemetry", key_size=32,
          contact_types=(AdvType.REPEATER, AdvType.SENSOR))
@@ -106,16 +112,17 @@ async def contact_sub_telemetry(mc, contact, duration, min_deltas):
 
     duration: subscription duration (s, m, h or d; seconds if no suffix)
     min_deltas: JSON LPP readings or channel:type:value entries
+    after subscribing, use `attach_event telemetry` to show pushed readings
     """
-    return await mc.commands.telemetry_subscribe(
+    return _require_reply(contact, await mc.commands.telemetry_subscribe(
         contact, parse_duration(duration, default_unit="s", max_seconds=0xffff), _min_deltas(min_deltas)
-    )
+    ))
 
 @command(applyToContacts=True, name="contact_unsub_telemetry", key_size=32,
          contact_types=(AdvType.REPEATER, AdvType.SENSOR))
 async def contact_unsub_telemetry(mc, contact):
     """Unsubscribe from telemetry pushes."""
-    return await mc.commands.req_unsubscribe_sync(contact)
+    return _require_reply(contact, await mc.commands.req_unsubscribe_sync(contact))
 
 @command(applyToContacts=True, key_size=32)
 async def reset_path(mc, contact):

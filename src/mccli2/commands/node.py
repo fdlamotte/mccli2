@@ -58,7 +58,7 @@ async def req_clock(link):
 })
 async def setperm(link, key, perm):
     """Set a node's ACL permissions."""
-    if key == "self" or link.mc.self_info["public_key"].startswith(key.lower()):
+    if key == "self":
         key = link.mc.self_info["public_key"]
     else:
         contact = await resolve_contact(link.mc, key, key_size=6)

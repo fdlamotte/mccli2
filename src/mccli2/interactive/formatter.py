@@ -1,4 +1,5 @@
 import jq, json, re
+from datetime import datetime
 from ..helpers.errors import CmdError
 
 # what a terminal or a reader would take for more than text: control characters and bidirectional overrides
@@ -101,6 +102,8 @@ def _format_setting(res):
                                   "telemetry_mode.env") and isinstance(value, int):
             label = TELEMETRY_MODE_NAMES.get(value)
             return prefix + (f"{label} ({value})" if label else str(value))
+        if res.get("setting") == "time" and isinstance(value, (int, float)):
+            return prefix + datetime.fromtimestamp(value).strftime("%Y-%m-%d %H:%M:%S")
         if res.get("setting") == "auto_add_config.config" and isinstance(value, int):
             return prefix + f"0x{value:02x}"
         if setting[-1] == "lpp" and isinstance(value, list):
@@ -176,6 +179,7 @@ _ACL = r'''
        end)
 '''
 _CLI = r'src + (.text)'
+_CLOCK = r'src + (.text // "OK")'
 
 FORMATTERS = {
     "to": "empty",
@@ -217,6 +221,7 @@ FORMATTERS = {
     "cmd": _CLI,
     "cli": _CLI,
     "setperm": _CLI,
+    "clock": _CLOCK,
     "error": 'src + "error: \\(.error | clean)"',
     "connect.error": 'src + "could not connect: \\(.error | clean)"',
     "msg": "empty",

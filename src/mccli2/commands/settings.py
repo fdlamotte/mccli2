@@ -184,14 +184,21 @@ GROUPS = {
 BINDINGS = {
     "name": field("name", "set_name", _text, view="name"),
     "public_key": field("public_key", view="public_key"),
-    "fw": field("fw ver", view="device.fw"),
     "model": field("model", view="device.model"),
+    "adv_type": field("adv_type", view="device.adv_type"),
     "ver": field("ver", view="device.ver"),
+    "fw": field("fw ver", view="device.fw"),
     "fw_build": field("fw_build", view="device.fw_build"),
     "max_contacts": field("max_contacts", view="device.max_contacts"),
     "max_channels": field("max_channels", view="device.max_channels"),
+    "max_tx_power": field("max_tx_power", view="device.max_tx_power"),
+    "battery": query("get_bat", "level", view="device.battery",
+                     snapshot_key="battery"),
+    "fs_used_kb": query("get_bat", "used_kb", view="device.fs_used_kb",
+                        snapshot_key="fs_used_kb"),
+    "fs_total_kb": query("get_bat", "total_kb", view="device.fs_total_kb",
+                         snapshot_key="fs_total_kb"),
     "ble_pin": field("ble_pin", "set_devicepin", _int, view="params.ble_pin"),
-    "adv_type": field("adv_type", view="device.adv_type"),
     "radio.freq": field("radio_freq", group="radio", view="params.radio.freq"),
     "radio.bw": field("radio_bw", group="radio", view="params.radio.bw"),
     "radio.sf": field("radio_sf", group="radio", view="params.radio.sf"),
@@ -199,7 +206,6 @@ BINDINGS = {
     "radio.repeat": field("repeat", group="radio", view="params.radio.repeat"),
     "tx_power": field("tx_power", "set_tx_power", _int,
                            view="params.tx_power"),
-    "max_tx_power": field("max_tx_power", view="device.max_tx_power"),
     "telemetry_mode.base": field("telemetry_mode_base", "set_telemetry_mode_base",
                                  _telemetry_mode, view="params.telemetry_mode.base"),
     "telemetry_mode.loc": field("telemetry_mode_loc", "set_telemetry_mode_loc",
@@ -216,18 +222,18 @@ BINDINGS = {
                             snapshot_key="path_hash_mode"),
     "coords.lat": field("adv_lat", group="coords", view="coords.lat"),
     "coords.lon": field("adv_lon", group="coords", view="coords.lon"),
-    "time": query("get_time", "time", "set_time", _int),
+    "time": query("get_time", "time", "set_time", _int, view="device.time"),
     "tuning.rx_delay": query("get_tuning", "rx_delay", group="tuning",
                              view="params.tuning.rx_delay"),
     "tuning.airtime_factor": query("get_tuning", "airtime_factor", group="tuning",
                                    view="params.tuning.airtime_factor"),
     "default_scope": query("get_default_flood_scope", setter="set_default_flood_scope",
-                           parser=_text),
+                           parser=_text, view="params.default_scope",
+                           snapshot_key="default_scope"),
     "auto_add_config": query("get_autoadd_config", setter="set_autoadd_config",
                              parser=_auto_add_config, view="params.auto_add_config",
                              snapshot_key="auto_add_config"),
     "custom": query("get_custom_vars", view="custom", snapshot_key="custom"),
-    "battery": query("get_bat"),
 }
 
 VIEW_BINDINGS = {
@@ -297,7 +303,9 @@ async def _optional_telemetry(mc, include_lpp=True):
     return telemetry
 
 async def _snapshot(mc, include_tuning=False, include_auto=False, include_custom=False,
-                    include_telemetry=False, include_telemetry_lpp=True):
+                    include_telemetry=False, include_telemetry_lpp=True,
+                    include_battery=False, include_time=False,
+                    include_default_scope=False):
     appstart = await _call(mc, "send_appstart")
     result = await _call(mc, "send_device_query")
     info = appstart.payload if isinstance(appstart, Event) else {}
@@ -312,6 +320,22 @@ async def _snapshot(mc, include_tuning=False, include_auto=False, include_custom
         custom = await _optional(mc, "get_custom_vars")
         if custom is not None:
             snapshot["custom"] = custom
+    if include_battery:
+        battery = await _optional(mc, "get_bat")
+        if battery is not None:
+            snapshot.update({
+                **({"battery": battery["level"]} if "level" in battery else {}),
+                **({"fs_used_kb": battery["used_kb"]} if "used_kb" in battery else {}),
+                **({"fs_total_kb": battery["total_kb"]} if "total_kb" in battery else {}),
+            })
+    if include_time:
+        time = await _optional(mc, "get_time")
+        if time is not None and "time" in time:
+            snapshot["time"] = time["time"]
+    if include_default_scope:
+        scope = await _optional(mc, "get_default_flood_scope")
+        if scope is not None:
+            snapshot["default_scope"] = scope
     if include_telemetry:
         telemetry = await _optional_telemetry(mc, include_telemetry_lpp)
         if telemetry is not None:
@@ -438,7 +462,9 @@ async def get(mc, name=None, json=False):
         return _formatted({"settings": _snapshot_view(
             await _snapshot(mc, include_tuning=True, include_auto=True,
                             include_custom=True, include_telemetry=True,
-                            include_telemetry_lpp=False))}, json)
+                            include_telemetry_lpp=False,
+                            include_battery=True, include_time=True,
+                            include_default_scope=True))}, json)
     if name in TELEMETRY_NAMES or name.startswith("telemetry."):
         telemetry = await _read_telemetry(mc)
         path = "telemetry" if name == "telemetry" else name.removeprefix("telemetry.")
@@ -468,7 +494,10 @@ async def get(mc, name=None, json=False):
                 _snapshot_view(await _snapshot(
                     mc,
                     include_tuning=name in ("params", "params.tuning"),
-                    include_auto=name == "params")), name)}
+                    include_auto=name == "params",
+                    include_battery=name == "device",
+                    include_time=name == "device",
+                    include_default_scope=name == "params")), name)}
         return _formatted(result, json)
     if "." in name and (name.split(".", 1)[0] in GROUPS or
                         name.split(".", 1)[0] in VIEW_GROUPS):

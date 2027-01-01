@@ -33,6 +33,26 @@ async def req_acl(link):
                        "perm_hex": f"{entry['perm']:02x}"})
     return {"name": link.contact["adv_name"], "acl": result}
 
+@command(on=MeshLink)
+async def req_owner(link):
+    """Request node owner."""
+    return await link.owner()
+
+@command(on=MeshLink)
+async def req_owner_info(link):
+    """Request node owner information."""
+    return await link.owner_info()
+
+@command(on=MeshLink)
+async def req_regions(link):
+    """Request node regions."""
+    return {"repeater": link.contact["adv_name"], "regions": await link.regions()}
+
+@command(on=MeshLink)
+async def req_clock(link):
+    """Request node clock."""
+    return await link.clock()
+
 @command(on=MeshLink, complete={
     "key": lambda ctx: contacts_of(ctx.target.mc, text=ctx.text) + [("self", "self")]
 })

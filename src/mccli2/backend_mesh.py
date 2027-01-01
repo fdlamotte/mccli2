@@ -77,6 +77,19 @@ class MeshLink:
     async def acl(self):
         return await self._request(self.mc.commands.req_acl_sync)
 
+    async def owner(self):
+        return await self._request(self.mc.commands.req_owner_sync)
+
+    async def owner_info(self):
+        return await self._request(self.mc.commands.req_owner_info_sync)
+
+    async def regions(self):
+        return await self._request(self.mc.commands.req_regions_sync)
+
+    async def clock(self):
+        result = await self._request(self.mc.commands.req_basic_sync)
+        return int.from_bytes(bytes.fromhex(result["data"][:8]), "little")
+
     async def _request(self, binary_request):
         res = await binary_request(self.contact)
         if res is None:

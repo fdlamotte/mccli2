@@ -180,6 +180,10 @@ _ACL = r'''
 '''
 _CLI = r'src + (.text)'
 _CLOCK = r'src + (.text // "OK")'
+_OWNER = r'src + (if .owner == "" then "\(.name) has no owner set" else "\(.name) is owned by \(.owner)" end)'
+_OWNER_INFO = r'src + "\(.name) runs firmware \(.firmware_version)" + (if .owner then ", owned by \(.owner)" else "" end)'
+_REGIONS = r'src + "\(.repeater) repeats \(.regions)"'
+_REQ_CLOCK = r'src + (.result | tostring)'
 
 FORMATTERS = {
     "to": "empty",
@@ -222,6 +226,10 @@ FORMATTERS = {
     "cli": _CLI,
     "setperm": _CLI,
     "clock": _CLOCK,
+    "req_owner": _OWNER,
+    "req_owner_info": _OWNER_INFO,
+    "req_regions": _REGIONS,
+    "req_clock": _REQ_CLOCK,
     "error": 'src + "error: \\(.error | clean)"',
     "connect.error": 'src + "could not connect: \\(.error | clean)"',
     "msg": "empty",

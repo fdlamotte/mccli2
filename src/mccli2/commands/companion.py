@@ -455,7 +455,7 @@ async def scope(mc, scope=None, force_unscoped=False):
         mc.base_scope = mc.current_scope
     return await scope_report(mc)
 
-@command(session=True, everywhere=True)
+@command(session=True)
 async def preset_scope(sess, name=None, scope=None):
     """
     Scope of a channel or contact for the companions connected from now on
@@ -516,7 +516,7 @@ async def contact_scope(mc, node=None, scope=None):
         mc.contact_scopes[contact["public_key"]] = "" if scope == "0" else scope
     return {"contact": contact["adv_name"], "scope": contact_scope_of(mc, contact)}
 
-@command(session=True, everywhere=True)
+@command(session=True)
 async def preset_mute(sess, name=None):
     """
     Mute a channel or contact on the companions connected from now on
@@ -528,7 +528,7 @@ async def preset_mute(sess, name=None):
     sess.preset_mutes.add(name.lower())
     return {"name": name, "mute": "on"}
 
-@command(session=True, everywhere=True)
+@command(session=True)
 async def preset_unmute(sess, name=None):
     """
     Remove a mute preset

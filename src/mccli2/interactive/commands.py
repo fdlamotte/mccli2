@@ -62,7 +62,7 @@ async def companion_unread(mc, sess):
     """List the muted channels and contacts, with the number of messages not shown yet."""
     return await unread_of(mc, sess)
 
-@command(session=True, everywhere=True, name="unread")
+@command(session=True, name="unread")
 async def session_unread(sess):
     """The unread messages of all the companions."""
     res = []
@@ -72,7 +72,7 @@ async def session_unread(sess):
                 res.append({"source": name, **await unread_of(mc, sess)})
     return {"companions": res}
 
-@command(session=True, everywhere=True, shorts={"d": "delete"})
+@command(session=True, shorts={"d": "delete"})
 async def set_prompt(sess, script=None, delete=False):
     """Set the prompt, as a jq script.
 

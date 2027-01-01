@@ -16,7 +16,7 @@ from ..backend_companion import connectables_of, load_contacts, resolve_contact
 from ..backend_companion import is_auto_fetching, set_auto_fetch, sync
 from ..backend_companion import set_flood_scope, scope_of, contacts_of, contact_scope_of, is_muted, set_muted, MIN_PREFIX, get_channels, get_channel_by_name, channels_of, set_channel as write_channel
 from .base import command
-from .contact import login
+from .contact import _parse_path, login
 
 def _discover_types(value):
     try:
@@ -461,6 +461,44 @@ async def chan(mc, chan="0", text="", *, channel_key=None):
         raise CmdError(f"message too long: {len(text.encode())} bytes, {room} fit on a channel", ERR_USAGE)
 
     return await mc.commands.send_chan_msg(nb, text)
+
+@command(on=MeshCore, shorts={"p": "path"},
+         complete={"chan": lambda ctx: channels_of(ctx.target)})
+async def chan_data(mc, chan, datatype, payload, *, path=None):
+    """Send binary data through a channel.
+
+    chan: channel number or name
+    datatype: application data type, from 1 to 65535
+    payload: hexadecimal payload, at most 163 bytes
+    path: -p; path hops with an optional hash mode, or 0 for direct
+    """
+    chan = str(chan)
+    if chan.isdecimal():
+        nb = int(chan)
+        if nb > 255:
+            raise CmdError("a channel number is 0 to 255", ERR_USAGE)
+    else:
+        nb = (await get_channel_by_name(mc, chan))["channel_idx"]
+    try:
+        data_type = int(datatype, 0) if isinstance(datatype, str) else int(datatype)
+    except (TypeError, ValueError):
+        raise CmdError("datatype must be an integer from 1 to 65535", ERR_USAGE) from None
+    if not 1 <= data_type <= 0xffff:
+        raise CmdError("datatype must be an integer from 1 to 65535", ERR_USAGE)
+    try:
+        data = bytes.fromhex(payload)
+    except (TypeError, ValueError):
+        raise CmdError("payload must be hexadecimal", ERR_USAGE) from None
+    if len(data) > 163:
+        raise CmdError("payload must be at most 163 bytes", ERR_USAGE)
+    path_bytes, path_hash_mode = None, 0
+    if path is not None:
+        hops, path_hash_mode = await _parse_path(mc, path)
+        path_bytes = bytes.fromhex("".join(hops))
+        path_hash_mode = path_hash_mode or 0
+    return await mc.commands.send_channel_data(
+        nb, data_type, data, path=path_bytes, path_hash_mode=path_hash_mode
+    )
 
 @command(on=MeshCore, shorts={"f":"flood"})
 async def advert(mc, flood=False):

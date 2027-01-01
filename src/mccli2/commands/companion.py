@@ -176,6 +176,45 @@ async def contacts(mc):
     """List contacts."""
     return {"contacts": await load_contacts(mc)}
 
+@command(on=MeshCore)
+async def reload_contacts(mc):
+    """Reload all contacts from the companion."""
+    previous = dict(mc.contacts)
+    mc.contacts.clear()
+    result = await mc.commands.get_contacts(lastmod=0)
+    if isinstance(result, Event) and result.is_error():
+        mc.contacts.update(previous)
+    return result
+
+@command(applyToContacts=True, name="contact_export", key_size=32)
+async def contact_export(mc, contact):
+    """Export a contact as a MeshCore URI."""
+    return await mc.commands.export_contact(contact)
+
+@command(applyToContacts=True, name="contact_share", key_size=32)
+async def contact_share(mc, contact):
+    """Share a contact over the mesh."""
+    return await mc.commands.share_contact(contact)
+
+@command(on=MeshCore)
+async def card(mc):
+    """Export this companion as a MeshCore URI."""
+    return await mc.commands.export_contact()
+
+@command(on=MeshCore)
+async def import_contact(mc, uri):
+    """Import a MeshCore contact or companion URI."""
+    prefix = "meshcore://"
+    if not isinstance(uri, str) or not uri.lower().startswith(prefix):
+        raise CmdError("URI must start with meshcore://", ERR_USAGE)
+    try:
+        data = bytes.fromhex(uri[len(prefix):])
+    except ValueError:
+        raise CmdError("URI payload must be hexadecimal", ERR_USAGE) from None
+    if not data:
+        raise CmdError("URI payload must not be empty", ERR_USAGE)
+    return await mc.commands.import_contact(data)
+
 @command(on=MeshCore,
          complete={"node": lambda ctx: contacts_of(ctx.target, text=ctx.text)})
 async def remove_contact(mc, node):

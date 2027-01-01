@@ -99,7 +99,8 @@ async def attach_companion(session, mc, name):
         session.show_kept(mc, name)   # first: older than what is waiting in the companion
         if session.sync_on_connect:   # before the automatic fetching, so they do not compete
             mc.synced = await backend_companion.sync(mc)
-        await backend_companion.set_auto_fetch(mc, session.auto_message_fetching)
+        if session.auto_message_fetching:
+            await backend_companion.hold_fetch(mc, "user")
     except BaseException:
         await mc.disconnect()
         raise

@@ -24,7 +24,7 @@ ECHOED = ("cmd", "conn", "tag")
 def add_context(c, title=None):
     CONTEXTS[c] = title or c.__name__
 
-def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=None, fallback=False, complete=None, conn_param=None, available=None, interactive=False):
+def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=None, fallback=False, complete=None, conn_param=None, available=None, interactive=False, locked=True):
     """Register `fn` as a command (see commands.command, the decorator)."""
     fn.name = name or fn.__name__
     fn.on = on
@@ -35,6 +35,7 @@ def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=
     fn.conn_param = conn_param   # parameter a frontend fills with the connection the command is typed on, if not given
     fn.available = available
     fn.interactive = interactive
+    fn.locked = locked   # whether it holds the connection's lock while it runs
     COMMANDS[(on, fn.name)] = fn
     if fallback:
         FALLBACKS[on] = fn
@@ -45,15 +46,19 @@ async def open_sink(out):
     """Yields write(result) for out = {\"file\": path, \"append\": bool} or {\"pipe\": shell command}, as json."""
     if "file" in out:
         with open(out["file"], "a" if out.get("append") else "w") as f:
-            yield lambda res: print(json.dumps(res), file=f)
+            yield lambda res: print(json.dumps(res), file=f, flush=True)
         return
     p = await asyncio.create_subprocess_shell(out["pipe"], stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
     async def relay():   # printed here, not left to the terminal, which the prompt owns
         async for line in p.stdout:
             print(line.decode(errors="replace"), end="", flush=True)
     show = asyncio.create_task(relay())
+    def write(res):
+        if p.returncode is not None or p.stdin.is_closing():
+            return False
+        p.stdin.write(json.dumps(res).encode() + b"\n")
     try:
-        yield lambda res: p.stdin.write(json.dumps(res).encode() + b"\n")
+        yield write
     finally:
         with contextlib.suppress(BrokenPipeError, ConnectionResetError):
             p.stdin.close()
@@ -133,7 +138,7 @@ async def run(sess, cmds):
         for key, value in bound.arguments.items():   # a json "false" must not count as true
             if isinstance(signature.parameters[key].default, bool) and value not in (None, True, False):
                 raise CmdError(f"Bad parameters for {name}: {key} is true or false", ERR_USAGE)
-        async with lock:
+        async with lock if cmd.locked else contextlib.nullcontext():
             return await cmd(*args, **params)
 
     if isinstance(cmds, list):

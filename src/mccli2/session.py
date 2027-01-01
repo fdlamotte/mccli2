@@ -22,6 +22,8 @@ class MeshSession:
         self.sync_on_connect = False
         self.auto_message_fetching = False   # fetch messages as soon as a companion has some: for a frontend someone is reading
         self.attached = {}                  # (connection, type of event) -> subscription made by attach_event
+        self.jobs = {}                      # id -> {conn, type, stop}: the watches running
+        self.last_job = 0
         self.scanned = []               # last scan: the Targets it found
         self.scanned_kinds = set()      # kinds of target a scan has been made of
         self.auto_update_contacts = False   # read the contacts again when nodes advertise or their path changes
@@ -41,6 +43,11 @@ class MeshSession:
 
     def add_connection(self, con, name, lock=None):
         self.connections[name] = (con, lock or asyncio.Lock())
+
+    def add_job(self, conn, type, stop):
+        self.last_job += 1
+        self.jobs[self.last_job] = {"conn": conn, "type": type, "stop": stop}
+        return self.last_job
 
     def get(self, name):
         """(connection, lock) of connection `name`."""
@@ -82,6 +89,9 @@ class MeshSession:
         names = [name] + [n for n, (c, _) in self.connections.items() if getattr(c, "gateway", None) == name]
         removed = [self.connections.pop(n)[0] for n in names]
         self.attached = {key: sub for key, sub in self.attached.items() if key[0] not in names}
+        for job in self.jobs.values():
+            if job["conn"] in names:
+                job["stop"]()
         self.on_disconnected(names)
         for con in removed:
             try:
@@ -111,7 +121,7 @@ class MeshSession:
 
     def emit_result(self, res):
         if res is not None:
-            self.emitter()(res)
+            return self.emitter()(res)   # False: nobody reads any more
 
     async def shutdown(self):
         for task in self.tasks:

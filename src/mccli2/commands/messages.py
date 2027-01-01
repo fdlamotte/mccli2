@@ -4,7 +4,7 @@ import asyncio
 from meshcore import MeshCore
 from meshcore.events import EventType
 
-from ..backend_companion import is_auto_fetching, set_auto_fetch, sync
+from ..backend_companion import hold_fetch, is_auto_fetching, paused_fetch, release_fetch, sync
 from ..helpers.errors import CmdError, ERR_NO_REPLY, ERR_USAGE
 from .base import command
 
@@ -13,10 +13,10 @@ async def auto_fetch(mc, state=None):
     """Fetch messages as they arrive, or leave them in the companion."""
     if state not in (None, "on", "off"):
         raise CmdError("state is on or off", ERR_USAGE)
-    if state == "on" and not is_auto_fetching(mc):
-        await sync(mc)
-    if state is not None:
-        await set_auto_fetch(mc, state == "on")
+    if state == "on":
+        await hold_fetch(mc, "user", drain=True)
+    elif state == "off":   # it stays on as long as a watch or a command needs it
+        await release_fetch(mc, "user")
     return {"auto_fetch": "on" if is_auto_fetching(mc) else "off"}
 
 @command(on=MeshCore)
@@ -27,12 +27,8 @@ async def recv(mc):
 @command(on=MeshCore)
 async def sync_msgs(mc):
     """Fetch all pending messages."""
-    was_fetching = await set_auto_fetch(mc, False) if is_auto_fetching(mc) else False
-    try:
+    async with paused_fetch(mc):
         return {"synced": await sync(mc)}
-    finally:
-        if was_fetching:
-            await set_auto_fetch(mc, True)
 
 async def _wait_for_message(mc, timeout):
     tasks = [asyncio.create_task(mc.wait_for_event(event_type, timeout=timeout or None))
@@ -50,12 +46,12 @@ async def wait_msg(mc, timeout=0.0):
     """Wait for and return the next received message."""
     if not isinstance(timeout, (int, float)) or timeout < 0:
         raise CmdError("timeout must be a non-negative number", ERR_USAGE)
-    was_fetching = await set_auto_fetch(mc, True)
+    claim = object()
     try:
+        await hold_fetch(mc, claim)
         result = await _wait_for_message(mc, timeout)
     finally:
-        if not was_fetching:
-            await set_auto_fetch(mc, False)
+        await release_fetch(mc, claim)
     if result is None:
         raise CmdError("no message received", ERR_NO_REPLY)
     return result

@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import re
 import string
 import time
@@ -138,7 +139,7 @@ async def name_message(mc, ev):
     contact = mc.get_contact_by_key_prefix(payload.get("pubkey_prefix"))
     if contact:
         payload["name"] = contact["adv_name"]
-    if ev.type == EventType.CHANNEL_MSG_RECV:
+    if ev.type in (EventType.CHANNEL_MSG_RECV, EventType.CHANNEL_DATA_RECV):
         try:
             for c in await get_channels(mc):   # read from the radio the first time only
                 if c["channel_idx"] == payload.get("channel_idx") and c["channel_name"]:
@@ -162,7 +163,7 @@ def receiver(mc, emit):
 
     async def receive(ev):
         async with order:   # naming a message may have to ask the radio
-            if ev.type in MESSAGES:
+            if ev.type in (*MESSAGES, EventType.CHANNEL_DATA_RECV):   # datagrams: named, not shown by default
                 ev = await name_message(mc, ev)
             elif ev.type == EventType.RX_LOG_DATA:
                 ev = name_advert(mc, ev)
@@ -174,12 +175,43 @@ def receiver(mc, emit):
 def is_auto_fetching(mc):
     return getattr(mc, "_auto_fetch_running", False)   # meshcore has no public way to ask
 
-async def set_auto_fetch(mc, on):
-    """Starts or stops fetching the messages of `mc` as they arrive; returns whether it was on."""
-    was = is_auto_fetching(mc)
-    if on != was:   # meshcore would subscribe a second time
-        await (mc.start_auto_message_fetching() if on else mc.stop_auto_message_fetching())
-    return was
+# Fetching runs while anyone holds it: "user" (interactive mode, auto_fetch on) or a token of a watch or command
+def _fetch_state(mc):
+    """(holders, lock) of the automatic fetching of `mc`."""
+    if not hasattr(mc, "fetch_state"):
+        mc.fetch_state = (set(), asyncio.Lock())
+    return mc.fetch_state
+
+async def hold_fetch(mc, holder, drain=False):
+    """Claims the automatic fetching; `drain`: when it starts, fetch what is already waiting."""
+    holders, lock = _fetch_state(mc)
+    async with lock:
+        if not is_auto_fetching(mc):
+            if drain:
+                await sync(mc)
+            await mc.start_auto_message_fetching()
+        holders.add(holder)
+
+async def release_fetch(mc, holder):
+    """Gives a claim up; the fetching stops with the last one."""
+    holders, lock = _fetch_state(mc)
+    async with lock:
+        holders.discard(holder)
+        if not holders and is_auto_fetching(mc):
+            await mc.stop_auto_message_fetching()
+
+@contextlib.asynccontextmanager
+async def paused_fetch(mc):
+    """No automatic fetching inside, for who reads the messages itself."""
+    holders, lock = _fetch_state(mc)
+    async with lock:   # claims wait until we are done
+        if is_auto_fetching(mc):
+            await mc.stop_auto_message_fetching()
+        try:
+            yield
+        finally:
+            if holders:
+                await mc.start_auto_message_fetching()
 
 MIN_REPLY_WAIT = 5  # seconds; the node's suggested timeout is used when it is longer
 
@@ -189,9 +221,9 @@ async def send_cmd(mc, contact, text):
         EventType.CONTACT_MSG_RECV,
         attribute_filters={"pubkey_prefix": contact["public_key"][:12], "txt_type": 1},
         timeout=60))
-    was_fetching = None
+    claim = object()
     try:
-        was_fetching = await set_auto_fetch(mc, True)
+        await hold_fetch(mc, claim)
         sent = await mc.commands.send_cmd(contact, text)
         if sent is None or sent.type == EventType.ERROR:
             raise CmdError(f"could not send: {sent.payload if sent else 'no answer'}",
@@ -202,8 +234,7 @@ async def send_cmd(mc, contact, text):
         reply = None
     finally:
         waiting.cancel()
-        if was_fetching is False:
-            await set_auto_fetch(mc, False)
+        await release_fetch(mc, claim)
     if reply is None:
         raise CmdError(f"no reply from {contact['adv_name']} (is the companion in its ACL? try login)", ERR_NO_REPLY)
     return reply.payload["text"]

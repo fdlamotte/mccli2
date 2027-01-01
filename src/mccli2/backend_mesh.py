@@ -90,6 +90,11 @@ class MeshLink:
         result = await self._request(self.mc.commands.req_basic_sync)
         return int.from_bytes(bytes.fromhex(result["data"][:8]), "little")
 
+    async def mma(self, start, end):
+        return await self._request(
+            lambda contact: self.mc.commands.req_mma_sync(contact, start, end)
+        )
+
     async def _request(self, binary_request):
         res = await binary_request(self.contact)
         if res is None:

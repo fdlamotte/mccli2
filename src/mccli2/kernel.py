@@ -14,13 +14,18 @@ COMMANDS = {}
 CONTEXTS = {}   # type of connection -> title in the documentation
 FALLBACKS = {}
 
+def contact_allowed(command, contact):
+    """Whether a contact-scoped command applies to this contact."""
+    types = getattr(command, "contact_types", None)
+    return types is None or contact.get("type") in types
+
 # what a result echoes of its request: never the parameters, which may hold a password. `tag`: the caller's, to know which request
 ECHOED = ("cmd", "conn", "tag")
 
 def add_context(c, title=None):
     CONTEXTS[c] = title or c.__name__
 
-def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=None, fallback=False, complete=None, conn_param=None):
+def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=None, fallback=False, complete=None, conn_param=None, available=None):
     """Register `fn` as a command (see commands.command, the decorator)."""
     fn.name = name or fn.__name__
     fn.on = on
@@ -29,6 +34,7 @@ def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=
     fn.shorts = shorts or {}
     fn.complete = complete or {}   # parameter name -> provider of values
     fn.conn_param = conn_param   # parameter a frontend fills with the connection the command is typed on, if not given
+    fn.available = available
     COMMANDS[(on, fn.name)] = fn
     if fallback:
         FALLBACKS[on] = fn
@@ -230,6 +236,8 @@ async def run(sess, cmds):
             args = [sess] + args
         if cmd.on:
             target, lock = sess.get(conn)
+            if cmd.available is not None and not cmd.available(target):
+                raise CmdError(f"{name} is not available in this context", ERR_USAGE)
             args = [target] + args
         else:
             lock = contextlib.nullcontext()

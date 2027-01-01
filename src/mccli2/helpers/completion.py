@@ -43,7 +43,10 @@ def complete_connection(sess, text=""):
 
 def complete_command(sess, conn=None, text=""):
     on = sess.context(conn)
-    return _candidates(((n, usage(c)) for (o, n), c in sorted(kernel.COMMANDS.items(), key=lambda kv: kv[0][1]) if o == on or on and o is None and c.everywhere), text)
+    target = sess.get(conn)[0] if conn else None
+    return _candidates(((n, usage(c)) for (o, n), c in sorted(kernel.COMMANDS.items(), key=lambda kv: kv[0][1])
+                        if (o == on or on and o is None and c.everywhere)
+                        and (c.available is None or target is not None and c.available(target))), text)
 
 def complete_option(cmd, text="", exclude=()):
     return _candidates(((p.name, "required" if p.default is inspect.Parameter.empty else f"default {p.default!r}")

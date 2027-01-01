@@ -2,6 +2,7 @@
 import re
 
 from meshcore.events import Event
+from meshcore.packets import AdvType
 
 from ..backend_companion import send_cmd, send_msg_acked
 from ..backend_mesh import MeshLink
@@ -41,6 +42,19 @@ def _flag_result(flags, json):
     return {"value": flags, "bits": {name: bool(flags & mask) for name, mask in CONTACT_FLAG_BITS.items()},
             "text": _flag_text(flags), "_json": json}
 
+def _duration(value):
+    multipliers = {"s": 1, "m": 60, "h": 3600, "d": 86400}
+    text = str(value).strip().lower()
+    multiplier = multipliers.get(text[-1], 60) if text else 60
+    number = text[:-1] if text and text[-1] in multipliers else text
+    try:
+        seconds = int(float(number) * multiplier)
+    except (TypeError, ValueError, OverflowError):
+        raise CmdError("duration must be a number with optional s, m, h, or d suffix", ERR_USAGE) from None
+    if not 0 <= seconds <= 0xffffffff:
+        raise CmdError("duration must be from 0 to 4294967295 seconds", ERR_USAGE)
+    return seconds
+
 @command(applyToContacts=True, key_size=6,
          shorts={"r": "retries", "a": "floodAfter", "f": "maxFlood", "t": "timeout", "n": "noack"})
 async def msg(mc, contact, text, *, retries=0, floodAfter=2, maxFlood=1, timeout=0.0, noack=False):
@@ -59,6 +73,20 @@ async def msg(mc, contact, text, *, retries=0, floodAfter=2, maxFlood=1, timeout
     if noack:
         return await mc.commands.send_msg(contact, text)
     return await send_msg_acked(mc, contact, text, retries, floodAfter, maxFlood, timeout)
+
+@command(applyToContacts=True, name="req_mma", key_size=32, contact_types=AdvType.SENSOR)
+async def req_mma(mc, contact, begin, end):
+    """Request min/max/average telemetry from a sensor.
+
+    begin: how long ago the period starts (s, m, h or d; minutes if no suffix)
+    end: how long ago it ends (0: now)
+    """
+    start, finish = _duration(begin), _duration(end)
+    if start <= finish:
+        raise CmdError("begin must be greater than end", ERR_USAGE)
+    if isinstance(contact, dict):
+        return await MeshLink(mc, contact, None).mma(start, finish)
+    return await mc.commands.req_mma_sync(contact, start, finish)
 
 @command(applyToContacts=True, key_size=32)
 async def reset_path(mc, contact):

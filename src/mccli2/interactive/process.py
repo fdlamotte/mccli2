@@ -32,10 +32,12 @@ def peer_commands(here):
         return {}
     on = here.sess.context(here.conn)
     res = {}
+    mc = here.sess.get(here.conn)[0]
+    contact = getattr(mc, "contacts", {}).get(here.send["node"])
     for name in {n.removeprefix("contact_") for o, n in kernel.COMMANDS if o == on}:
         command = here.sess.find_command(here.conn, "contact_" + name) or here.sess.find_command(here.conn, name)
         params = user_params(command)
-        if params and params[0].name == "node":
+        if params and params[0].name == "node" and contact and kernel.contact_allowed(command, contact):
             res[name] = command
     return res
 

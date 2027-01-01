@@ -165,18 +165,22 @@ async def pending_contacts(mc):
     """List pending contacts."""
     return {"pending_contacts": mc.pending_contacts}
 
-@command(on=MeshCore, session=True, shorts={"f": "full", "t": "type", "j": "json"})
-async def node_discover(mc, session, timeout=5.0, full=False, type="all", json=False):
+@command(on=MeshCore, session=True, shorts={"a": "add", "f": "full", "t": "type", "j": "json"})
+async def node_discover(mc, session, timeout=5.0, add=False, full=False, type="all", json=False):
     """Discover nodes in range.
 
     timeout: seconds to wait for answers
+    add: -a; add unknown discovered nodes as contacts
     full: -f; show full public keys instead of prefixes
     type: -t; node types to discover: all, rep, cli, room, sens, or a numeric bitmask
     json: -j; show the discovered nodes as JSON
     """
     if not (isinstance(timeout, (int, float)) and 0 <= timeout < math.inf):   # before anything is sent
         raise CmdError("timeout is a number of seconds, 0 or more", ERR_USAGE)
+    if add and not _manual_add_enabled(mc):
+        raise CmdError("node_discover -a requires manual_add_contacts to be enabled", ERR_USAGE)
     types = _discover_types(type)
+    full = full or add
     tag = random.randint(1, 0xFFFFFFFF)
     source = session.name_of(mc)
     nodes = []
@@ -196,7 +200,40 @@ async def node_discover(mc, session, timeout=5.0, full=False, type="all", json=F
         res = await mc.commands.send_node_discover_req(types, tag=tag, prefix_only=not full)
         if not res.is_error():
             await asyncio.sleep(timeout)
-        return {"nodes": nodes, "_json": json} if not res.is_error() else res
+        if res.is_error() or not add:
+            return {"nodes": nodes, "_json": json} if not res.is_error() else res
+
+        await load_contacts(mc)
+        known = {key.lower() for key in mc.contacts}
+        added = []
+        seen = set()
+        for node in nodes:
+            key = node.get("pubkey", "").lower()
+            if len(key) != 64 or any(c not in "0123456789abcdef" for c in key):
+                raise CmdError(f"cannot add discovered node with invalid public key {key!r}" + (f"; warning: {len(added)} node(s) were already added" if added else ""))
+            if key in seen or key in known:
+                continue
+            seen.add(key)
+            contact = {
+                "public_key": key,
+                "type": node.get("node_type", 0),
+                "flags": 0,
+                "out_path_len": -1,
+                "out_path": "",
+                "out_path_hash_mode": 0,
+                "adv_name": key[:8],
+                "adv_lat": 0,
+                "adv_lon": 0,
+                "last_advert": 0,
+            }
+            add_result = await mc.commands.add_contact(contact)
+            if isinstance(add_result, Event) and add_result.is_error():
+                warning = f"; warning: {len(added)} node(s) were already added" if added else ""
+                raise CmdError(f"could not add discovered node {key[:12]}: {add_result}{warning}", ERR_DEVICE)
+            mc.contacts[key] = contact
+            known.add(key)
+            added.append({"pubkey": key, "name": contact["adv_name"], "type": contact["type"]})
+        return {"nodes": nodes, "added": added, "_json": json}
     finally:
         sub.unsubscribe()
 

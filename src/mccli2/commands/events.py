@@ -11,6 +11,9 @@ EVENTS = {
     "contact": EventType.NEW_CONTACT,
     "rxlog": EventType.RX_LOG_DATA,
     "telemetry": EventType.PUSHED_TELEMETRY,
+    "msg": EventType.CONTACT_MSG_RECV,
+    "chan": EventType.CHANNEL_MSG_RECV,
+    "chan_data": EventType.CHANNEL_DATA_RECV,
 }
 
 def complete_type(ctx):

@@ -204,6 +204,16 @@ async def contact_info(mc, contact):
     """Show a contact."""
     return contact
 
+@command(applyToContacts=True, name="contact_export", key_size=32)
+async def contact_export(mc, contact):
+    """Export a contact as a MeshCore URI."""
+    return await mc.commands.export_contact(contact)
+
+@command(applyToContacts=True, name="contact_share", key_size=32)
+async def contact_share(mc, contact):
+    """Share a contact over the mesh."""
+    return await mc.commands.share_contact(contact)
+
 @command(applyToContacts=True, shorts={"j": "json"},
          complete={"field": _complete_flag, "value": _complete_bool})
 async def contact_flags(mc, contact, field=None, value=None, json=False):

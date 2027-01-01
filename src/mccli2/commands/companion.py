@@ -186,16 +186,6 @@ async def reload_contacts(mc):
         mc.contacts.update(previous)
     return result
 
-@command(applyToContacts=True, name="contact_export", key_size=32)
-async def contact_export(mc, contact):
-    """Export a contact as a MeshCore URI."""
-    return await mc.commands.export_contact(contact)
-
-@command(applyToContacts=True, name="contact_share", key_size=32)
-async def contact_share(mc, contact):
-    """Share a contact over the mesh."""
-    return await mc.commands.share_contact(contact)
-
 @command(on=MeshCore)
 async def card(mc):
     """Export this companion as a MeshCore URI."""

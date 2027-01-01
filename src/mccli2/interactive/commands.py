@@ -22,6 +22,48 @@ async def to(sess, name):
 
 to.interactive = True
 
+@command(session=True)
+async def preset_scope(sess, name=None, scope=None):
+    """
+    Scope of a channel or contact for the companions connected from now on
+
+    name: channel or contact name; nothing lists the presets
+    scope: scope name, * for unscoped, 0 removes the preset; nothing shows it
+    """
+    presets = sess.preset_scopes
+    if name is None:
+        return {"preset_scopes": dict(presets)}
+    if scope in ("0", ""):
+        presets.pop(name.lower(), None)
+    elif scope is not None:
+        presets[name.lower()] = scope
+    return {"name": name, "scope": presets.get(name.lower())}
+
+@command(session=True)
+async def preset_mute(sess, name=None):
+    """
+    Mute a channel or contact on the companions connected from now on
+
+    name: channel or contact name; nothing lists the presets
+    """
+    if name is None:
+        return {"preset_mutes": sorted(sess.preset_mutes)}
+    sess.preset_mutes.add(name.lower())
+    return {"name": name, "mute": "on"}
+
+@command(session=True)
+async def preset_unmute(sess, name=None):
+    """
+    Remove a mute preset
+
+    name: channel or contact name; nothing removes all the presets
+    """
+    if name is None:
+        sess.preset_mutes.clear()
+        return {"preset_mutes": []}
+    sess.preset_mutes.discard(name.lower())
+    return {"name": name, "mute": "off"}
+
 @command(session=True, shorts={"d": "delete", "e": "empty"})
 async def formatter (sess, key, command=None, delete=False, empty=False):
     """ Manage formatters

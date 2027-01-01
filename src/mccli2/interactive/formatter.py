@@ -254,6 +254,7 @@ FORMATTERS = {
     "preset_scope": "empty",
     "scope": (r'src + "scope: " + if .scope == "*" then "unscoped" elif .scope then (.scope | clean)'
         r' elif .default then "\(.default | clean) (default)" else "none" end'),
+    "echo": ".text | clean",
     "preset_mute": r'if .preset_mutes then "muted presets: \(.preset_mutes | map(clean) | join(", "))" else empty end',
     "preset_unmute": "empty",
     "set_prompt": ".prompt // empty",

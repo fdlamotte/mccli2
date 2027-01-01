@@ -4,8 +4,9 @@ import sys
 import argparse
 
 from . import commands, frontend_json, interactive
+from .commands import session as session_commands
 from .helpers import helpdoc
-from .kernel import MeshSession
+from .session import MeshSession
 
 async def main(argv):
     parser = argparse.ArgumentParser(add_help=False)

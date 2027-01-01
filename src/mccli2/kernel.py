@@ -2,7 +2,6 @@ import asyncio
 import contextlib
 import contextvars
 import json
-import sys
 import inspect
 
 from .helpers.errors import *
@@ -40,122 +39,6 @@ def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=
     if fallback:
         FALLBACKS[on] = fn
     return fn
-
-class MeshSession:
-    def __init__(self):
-        self.connections = {}
-        self.connecting = set()         # names and targets of the connects under way
-        self.tasks = set()
-        self.preset_scopes = {}   # name (lower case) -> scope, of channels and contacts of the next companions
-        self.preset_mutes = set()   # names (lower case) of the channels and contacts muted on the next companions
-        self.hide = lambda mc, event: False   # whether a frontend keeps this event of `mc` for later rather than show it
-        self.show_kept = lambda mc=None, source=None: None   # show what was kept and is not to be hidden any more
-        self.kept_counts = lambda mc: {}   # {chat key: number of messages kept} of `mc`
-        self.prompt = None   # (script, function) of the prompt chosen with set_prompt, None for the default one
-        self.reset_scope_on_connect = False   # drop the scope left on a companion by whoever used it before
-        self.sync_on_connect = False
-        self.auto_message_fetching = False   # fetch messages as soon as a companion has some: for a frontend someone is reading
-        self.attached = {}                  # (connection, type of event) -> subscription made by attach_event
-        self.scanned = []               # last scan: the Targets it found
-        self.scanned_kinds = set()      # the kinds of target a scan has been made of
-        self.auto_update_contacts = False   # read the contacts again when nodes advertise or their path changes
-        self.select = None              # async (title, text, [(value, label)]) -> the value chosen, None if none: how a frontend that can asks the person to choose
-        self.startup_scan = False       # let the frontend scan before it connects the devices asked for at startup
-        self.on_connected = lambda name: None   # a connect command made this connection: a frontend may want to go there
-        self.on_disconnected = lambda names: None   # these connections are gone: a frontend may have to leave them
-        self.preload_contacts = False   # load the contacts right after connecting (completion lists them without any I/O)
-        self.display = lambda event: print(event)               # events coming from the nodes
-        self.display_result = lambda res: self.display(res)     # results of commands
-
-    def spawn(self, coro):
-        t = asyncio.create_task(coro)
-        self.tasks.add(t)                            # keep a reference
-        t.add_done_callback(self.tasks.discard)
-        return t
-
-    def add_connection(self, con, name, lock=None):
-        self.connections[name] = (con, lock or asyncio.Lock())
-
-    def get(self, name):
-        """(mc, lock) of connection `name`."""
-        if name not in self.connections:
-            raise CmdError(f"No connection {name!r}" if name else "No connection", ERR_NO_CONNECTION)
-        return self.connections[name]
-
-    def find_command(self, conn, name):
-        """For frontends: the command `name` stands for on connection `conn` (None: root), else None.
-        On a connection that is one of its own, or a session command available everywhere."""
-        command = COMMANDS.get((self.context(conn), name))
-        if command is None and conn is not None:
-            root = COMMANDS.get((None, name))
-            command = root if root and root.everywhere else None
-        return command
-
-    def scanned_devices(self, kind=None):
-        """What the last scan found (of that kind, if given), as (text, hint, aliases) for connect."""
-        found = [t for t in self.scanned if kind in (None, t.kind)]
-        names = [t.name for t in found if t.name]
-        res = []
-        for t in found:
-            if t.name and names.count(t.name) == 1:
-                res.append((t.name, f"{t.kind} {t.address}", ((t.address, f"{t.kind} {t.name}"),)))
-            else:
-                res.append((t.address, f"{t.kind} {t.name or ''}".strip()))
-        return res
-
-    def context(self, conn=None):
-        """Key under which the commands of connection `conn` are registered: its type, None for the root ones."""
-        return None if conn is None else type(self.get(conn)[0])
-
-    def fallback_cmd(self, conn):
-        return FALLBACKS.get(self.context(conn)) if conn else None
-
-    async def disconnect(self, name):
-        """Removes connection `name`, and the nodes reached through it; returns their names."""
-        self.get(name)
-        names = [name] + [n for n, (c, _) in self.connections.items() if getattr(c, "gateway", None) == name]
-        removed = [self.connections.pop(n)[0] for n in names]   # first: no new command is to use them
-        self.attached = {key: sub for key, sub in self.attached.items() if key[0] not in names}
-        self.on_disconnected(names)
-        for con in removed:
-            try:
-                await con.disconnect()
-            except Exception as e:   # the others must still be disconnected
-                print(f"disconnect failed: {e}", file=sys.stderr)
-        return names
-
-    async def lost(self, name, con, reason):
-        """Connection `name`, whose object is `con`, dropped by itself."""
-        if self.connections.get(name, (None,))[0] is not con:   # already removed
-            return
-        names = await self.disconnect(name)
-        self.emit({"event": "disconnected", "reason": reason, "closed": names}, name)
-
-    def name_of(self, con):
-        """The name of the connection whose object is `con`."""
-        return next(n for n, (c, _) in self.connections.items() if c is con)
-
-    def emit(self, event, source="-"):
-        """Passes what comes by itself to the frontend. `event`: a dict or a meshcore Event;
-        `source`: the connection it comes from, "-" for the session."""
-        self.display({**to_dict(event), "source": source})
-
-    def emitter(self):
-        """emit_result bound to the sink of the calling task: for callbacks, which run in other tasks."""
-        return sink.get() or self.display_result
-
-    def emit_result(self, res):
-        if res is not None:   # None: already sent to a sink
-            self.emitter()(res)
-
-    async def shutdown(self):
-        for t in self.tasks:
-            t.cancel()
-        for mc, _ in list(self.connections.values()):
-            try:
-                await mc.disconnect()
-            except Exception as e:  # the others must still be disconnected
-                print(f"disconnect failed: {e}", file=sys.stderr)
 
 @contextlib.asynccontextmanager
 async def open_sink(out):

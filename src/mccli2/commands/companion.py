@@ -3,7 +3,6 @@ import asyncio
 import math
 import random
 import secrets
-import time, datetime
 
 from meshcore.events import EventType
 from meshcore import MeshCore
@@ -286,29 +285,6 @@ async def mesh_connect(mc, session, node, name=None, password=None, timeout=0.0,
             if asked:   # what was asked for did not happen
                 failed = {"error": str(e), "error_code": e.code}
     return {"connected": name, "gateway": link.gateway, "login": login_res} | failed
-
-@command(on=MeshCore, shorts={'s': 'sync'})
-async def clock(mc, param=None, sync=False):
-    """ gets time of the node or sync
-
-    param(optional): time value or sync
-    sync: same as passing sync
-    """
-    cur_time = 0
-
-    if sync or param == "sync":
-        cur_time = int(time.time())
-    elif param:
-        cur_time = int(param)
-
-    if cur_time > 0:
-        res = await mc.commands.set_time(cur_time)
-    else:
-        res = await mc.commands.get_time()
-        if res and res.type != EventType.ERROR:
-            res.payload["text"] = f'{datetime.datetime.fromtimestamp(res.payload["time"]).strftime("%Y-%m-%d %H:%M:%S")}'
-
-    return res
 
 @command(on=MeshCore)
 async def channels(mc):

@@ -43,8 +43,13 @@ def format_trace(res):
             out += f"[{hop['hash']}]"
     return out
 
-ATOMIC_GROUPS = {"coords", "radio", "tuning", "auto_add_config", "telemetry_mode", "gps"}
+ATOMIC_GROUPS = {"coords", "radio", "tuning", "auto_add_config", "telemetry_mode", "gps",
+                 "allowed_repeat_freqs", "default_scope"}
 TELEMETRY_MODE_NAMES = {0: "no", 1: "dev", 2: "all"}
+
+def _scope_view(value):
+    return {key: value[source] for key, source in (("name", "scope_name"), ("key", "scope_key"))
+            if source in value}
 
 def _json_value(value, level=0, compact=False):
     if compact or not isinstance(value, dict):
@@ -58,7 +63,12 @@ def _json_value(value, level=0, compact=False):
     for index, (key, child) in enumerate(items):
         rendered = (_json_lpp(child, level + 1)
                     if key == "lpp" and isinstance(child, list)
-                    else _json_value(child, level + 1, key in ATOMIC_GROUPS))
+                    else _json_value(_scope_view(child), level + 1, True)
+                    if key == "default_scope" and isinstance(child, dict)
+                    else _json_value(
+                        child, level + 1,
+                        key in ATOMIC_GROUPS or key == "stats"
+                        or isinstance(key, str) and key.startswith("chan")))
         child_lines = rendered.splitlines()
         lines.append(f'{child_pad}{json.dumps(str(key), ensure_ascii=False)}: {child_lines[0]}')
         lines.extend(child_lines[1:])
@@ -95,7 +105,8 @@ def _format_setting(res):
     if "value" in res:
         value = res["value"]
         setting = res.get("setting", "").split(".")
-        atomic = setting[-1] in ATOMIC_GROUPS or "radio" in setting or "coords" in setting
+        atomic = setting[0] != "stats" and (
+            setting[-1] in ATOMIC_GROUPS or setting[-1] in ("radio", "coords"))
         if force_json:
             return prefix + _json_value(_named_value(res["setting"], value), compact=True)
         if res.get("setting") in ("telemetry_mode.base", "telemetry_mode.loc",
@@ -106,12 +117,16 @@ def _format_setting(res):
             return prefix + datetime.fromtimestamp(value).strftime("%Y-%m-%d %H:%M:%S")
         if res.get("setting") == "auto_add_config.config" and isinstance(value, int):
             return prefix + f"0x{value:02x}"
+        if res.get("setting") == "allowed_repeat_freqs" and isinstance(value, list):
+            return prefix + _json_value(value, compact=True)
+        if res.get("setting") == "default_scope" and isinstance(value, dict):
+            return prefix + _json_value(_scope_view(value), compact=True)
         if setting[-1] == "lpp" and isinstance(value, list):
             return prefix + _json_lpp(value)
         if atomic and not force_json and isinstance(value, dict):
             if "coords" in setting:
                 return prefix + f'{value["lat"]},{value["lon"]}'
-            if "radio" in setting:
+            if setting[-1] == "radio":
                 values = [value[key] for key in ("freq", "bw", "sf", "cr")]
                 if "repeat" in value:
                     values.append("on" if value["repeat"] else "off")
@@ -189,6 +204,7 @@ FORMATTERS = {
     "to": "empty",
     "get": _format_setting,
     "set": _format_setting,
+    "clock": _format_setting,
     "contact_flags": _FLAGS,
     "flags": _FLAGS,
     "node_discover": r'''
@@ -225,7 +241,6 @@ FORMATTERS = {
     "cmd": _CLI,
     "cli": _CLI,
     "setperm": _CLI,
-    "clock": _CLOCK,
     "req_owner": _OWNER,
     "req_owner_info": _OWNER_INFO,
     "req_regions": _REGIONS,

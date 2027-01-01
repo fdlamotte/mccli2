@@ -1,5 +1,6 @@
 """Declarative bindings for companion settings exposed by meshcore_py."""
 import json
+import time
 from dataclasses import dataclass
 
 from meshcore import MeshCore
@@ -192,6 +193,9 @@ BINDINGS = {
     "max_contacts": field("max_contacts", view="device.max_contacts"),
     "max_channels": field("max_channels", view="device.max_channels"),
     "max_tx_power": field("max_tx_power", view="device.max_tx_power"),
+    "allowed_repeat_freqs": query("get_allowed_repeat_freq", "freqs",
+                                   view="device.allowed_repeat_freqs",
+                                   snapshot_key="allowed_repeat_freqs"),
     "battery": query("get_bat", "level", view="device.battery",
                      snapshot_key="battery"),
     "fs_used_kb": query("get_bat", "used_kb", view="device.fs_used_kb",
@@ -246,6 +250,20 @@ VIEW_GROUPS = {
     ".".join(view.split(".")[:index])
     for view in VIEW_BINDINGS
     for index in range(1, len(view.split(".")))
+}
+STATS_METHODS = {
+    "core": "get_stats_core",
+    "radio": "get_stats_radio",
+    "packets": "get_stats_packets",
+}
+STATS_FIELDS = {
+    "core": ("battery_mv", "uptime_secs", "errors", "queue_len"),
+    "radio": ("noise_floor", "last_rssi", "last_snr", "tx_air_secs", "rx_air_secs"),
+    "packets": ("recv", "sent", "flood_tx", "direct_tx", "flood_rx", "direct_rx", "recv_errors"),
+}
+STATS_NAMES = {
+    "stats", *(f"stats.{group}" for group in STATS_METHODS),
+    *(f"stats.{group}.{field}" for group, fields in STATS_FIELDS.items() for field in fields),
 }
 TELEMETRY_NAMES = {"telemetry", "telemetry.lpp", "lpp"}
 TELEMETRY_MODE_GROUP = "telemetry_mode"
@@ -305,7 +323,7 @@ async def _optional_telemetry(mc, include_lpp=True):
 async def _snapshot(mc, include_tuning=False, include_auto=False, include_custom=False,
                     include_telemetry=False, include_telemetry_lpp=True,
                     include_battery=False, include_time=False,
-                    include_default_scope=False):
+                    include_default_scope=False, include_stats=False):
     appstart = await _call(mc, "send_appstart")
     result = await _call(mc, "send_device_query")
     info = appstart.payload if isinstance(appstart, Event) else {}
@@ -329,13 +347,21 @@ async def _snapshot(mc, include_tuning=False, include_auto=False, include_custom
                 **({"fs_total_kb": battery["total_kb"]} if "total_kb" in battery else {}),
             })
     if include_time:
-        time = await _optional(mc, "get_time")
-        if time is not None and "time" in time:
-            snapshot["time"] = time["time"]
+        current_time = await _optional(mc, "get_time")
+        if current_time is not None and "time" in current_time:
+            snapshot["time"] = current_time["time"]
     if include_default_scope:
         scope = await _optional(mc, "get_default_flood_scope")
         if scope is not None:
             snapshot["default_scope"] = scope
+    if include_stats:
+        stats = await _read_stats(mc, optional=True)
+        if stats:
+            snapshot["stats"] = stats
+    if include_stats:
+        freqs = await _optional(mc, "get_allowed_repeat_freq")
+        if freqs is not None:
+            snapshot["allowed_repeat_freqs"] = freqs.get("freqs", freqs)
     if include_telemetry:
         telemetry = await _optional_telemetry(mc, include_telemetry_lpp)
         if telemetry is not None:
@@ -354,6 +380,8 @@ def _snapshot_view(snapshot):
             target[parts[-1]] = snapshot[source]
     if "telemetry" in snapshot:
         settings["telemetry"] = snapshot["telemetry"]
+    if "stats" in snapshot:
+        settings["stats"] = snapshot["stats"]
     return settings
 
 def _value(result, key):
@@ -367,6 +395,21 @@ async def _read_binding(mc, binding):
 def _children(prefix):
     return {name[len(prefix) + 1:]: binding for name, binding in BINDINGS.items()
             if name.startswith(prefix + ".")}
+
+async def _read_stats(mc, group=None, optional=False):
+    groups = (group,) if group else tuple(STATS_METHODS)
+    result = {}
+    for name in groups:
+        value = await (_optional(mc, STATS_METHODS[name]) if optional
+                       else _call(mc, STATS_METHODS[name]))
+        if value is not None:
+            result[name] = _value(value, None)
+    if group:
+        return result[group]
+    flat = {}
+    for value in result.values():
+        flat.update(value)
+    return flat
 
 async def _read_group(mc, prefix):
     children = _children(prefix)
@@ -435,7 +478,7 @@ def _view_value(value, path):
     return value
 
 def setting_names(ctx):
-    names = {*BINDINGS, *GROUPS, *VIEW_BINDINGS, *VIEW_GROUPS,
+    names = {*BINDINGS, *GROUPS, *VIEW_BINDINGS, *VIEW_GROUPS, *STATS_NAMES,
              *TELEMETRY_NAMES, *AUTO_ADD_NAMES,
              TELEMETRY_MODE_GROUP}
     top = {"coords": 0, "params": 1, "radio": 2, "tuning": 3, "device": 4}
@@ -463,8 +506,9 @@ async def get(mc, name=None, json=False):
             await _snapshot(mc, include_tuning=True, include_auto=True,
                             include_custom=True, include_telemetry=True,
                             include_telemetry_lpp=False,
-                            include_battery=True, include_time=True,
-                            include_default_scope=True))}, json)
+                            include_battery=True,
+                            include_time=True,
+                            include_default_scope=True, include_stats=True))}, json)
     if name in TELEMETRY_NAMES or name.startswith("telemetry."):
         telemetry = await _read_telemetry(mc)
         path = "telemetry" if name == "telemetry" else name.removeprefix("telemetry.")
@@ -478,6 +522,15 @@ async def get(mc, name=None, json=False):
     if name == TELEMETRY_MODE_GROUP:
         settings = _snapshot_view(await _snapshot(mc))
         return _formatted({"setting": name, "value": settings["params"][name]}, json)
+    if name in STATS_NAMES:
+        parts = name.split(".")
+        value = await _read_stats(mc, parts[1] if len(parts) > 1 else None)
+        if len(parts) == 3:
+            try:
+                value = value[parts[2]]
+            except KeyError:
+                raise CmdError(f"companion does not report {name}", ERR_DEVICE) from None
+        return _formatted({"setting": name, "value": value}, json)
     if name in AUTO_ADD_NAMES:
         value = await _read_auto_add(mc, name)
         return _formatted({"setting": name, "value": value}, json)
@@ -510,13 +563,15 @@ async def get(mc, name=None, json=False):
 
 @command(on=MeshCore, shorts={"j": "json"},
          complete={"name": setting_names, "value": setting_values})
-async def set(mc, name, value, json=False):
+async def set(mc, name, value=None, json=False):
     """Set a companion setting, or fall back to the companion CLI."""
     if name in AUTO_ADD_NAMES:
         value = await _write_auto_add(mc, name, value)
         return _formatted({"setting": name, "value": value}, json)
     name, binding = _resolve(name)
     if binding is not None:
+        if name == "time" and value is None:
+            value = int(time.time())
         result = await _write_binding(mc, name, binding, value)
         if binding.source == "snapshot":   # cached in mc.self_info
             await _call(mc, "send_appstart")
@@ -531,3 +586,16 @@ async def set(mc, name, value, json=False):
         await _call(mc, "set_custom_var", key, str(value))
         return _formatted({"setting": name, "value": value}, json)
     return await _firmware_setting(mc, "set", name, value)
+
+@command(on=MeshCore, shorts={"s": "sync"})
+async def clock(mc, value=None, sync=False):
+    """Get the companion time, or set it from a value or the host clock.
+
+    value: Unix time, or sync to set the host time
+    sync: -s; set the host time
+    """
+    if sync or value == "sync":
+        value = None
+    if value is None:
+        return await set(mc, "time")
+    return await set(mc, "time", value)

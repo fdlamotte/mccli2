@@ -77,10 +77,13 @@ async def import_contact(mc, uri):
     if not isinstance(uri, str) or not uri.startswith("meshcore://"):
         raise CmdError("contact card must start with meshcore://", ERR_USAGE)
     try:
-        bytes.fromhex(uri.removeprefix("meshcore://"))
+        card_data = bytes.fromhex(uri.removeprefix("meshcore://"))
     except ValueError:
         raise CmdError("contact card must contain hexadecimal data", ERR_USAGE) from None
-    return await mc.commands.import_contact(uri)
+    result = await mc.commands.import_contact(card_data)
+    if not (isinstance(result, Event) and result.is_error()):
+        await mc.commands.get_contacts()
+    return result
 
 @command(on=MeshCore, complete={"node": lambda ctx: contacts_of(ctx.target, text=ctx.text)})
 async def remove_contact(mc, node):

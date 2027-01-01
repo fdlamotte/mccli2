@@ -74,6 +74,9 @@ class MeshLink:
     async def neighbours(self):
         return await self._request(self.mc.commands.fetch_all_neighbours)
 
+    async def acl(self):
+        return await self._request(self.mc.commands.req_acl_sync)
+
     async def _request(self, binary_request):
         res = await binary_request(self.contact)
         if res is None:

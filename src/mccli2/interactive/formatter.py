@@ -166,6 +166,11 @@ _NEIGHBOURS = r'''
        else ""
        end)
 '''
+_ACL = r'''
+    [.[] |
+      (if .name then "[\(.key)] \(.name)" else "[\(.key)]" end)
+      + ": \(.perm_hex)"] | join("\n")
+'''
 
 FORMATTERS = {
     "to": "empty",
@@ -185,6 +190,7 @@ FORMATTERS = {
           end''',
     "DISCOVER_RESPONSE": _NODE_DISCOVER,
     "req_neighbours": _NEIGHBOURS,
+    "req_acl": _ACL,
     "help": format_help,
     "trace": format_trace,
     "contact_trace": format_trace,

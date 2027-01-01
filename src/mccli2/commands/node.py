@@ -1,6 +1,7 @@
 """Commands of a repeater, room or sensor: through a companion (MeshLink) or on a serial line (SerialLink)."""
 from ..backend_mesh import MeshLink
 from ..backend_serial import SerialLink
+from ..backend_companion import resolve_contact
 from ..helpers.errors import CmdError, ERR_USAGE, cli_reply
 from .base import command
 
@@ -18,6 +19,36 @@ async def req_neighbours(link):
         contact = link.mc.get_contact_by_key_prefix(neighbour["pubkey"])
         neighbours.append({**neighbour, **({"name": contact["adv_name"]} if contact else {})})
     return {**result, "neighbours": neighbours}
+
+@command(on=MeshLink)
+async def req_acl(link):
+    """Request node access control list."""
+    result = []
+    for entry in await link.acl():
+        contact = link.mc.get_contact_by_key_prefix(entry["key"])
+        name = contact["adv_name"] if contact else None
+        if name is None and link.mc.self_info["public_key"].startswith(entry["key"]):
+            name = "self"
+        result.append({**entry, **({"name": name} if name else {}),
+                       "perm_hex": f"{entry['perm']:02x}"})
+    return result
+
+@command(on=MeshLink)
+async def setperm(link, key, perm):
+    """Set a node's ACL permissions."""
+    if key == "self" or link.mc.self_info["public_key"].startswith(key.lower()):
+        key = link.mc.self_info["public_key"]
+    else:
+        contact = await resolve_contact(link.mc, key, key_size=6)
+        key = contact if isinstance(contact, str) else contact["public_key"]
+    try:
+        raw = str(perm)
+        perm = int(raw[1:], 10) if raw.startswith("#") else int(raw, 0 if raw.lower().startswith("0x") else 16)
+    except (TypeError, ValueError):
+        raise CmdError("permission must be hexadecimal, 0x-prefixed, or #decimal", ERR_USAGE) from None
+    if not 0 <= perm <= 0xFF:
+        raise CmdError("permission must be from 0 to 255", ERR_USAGE)
+    return {"text": cli_reply(await link.cmd(f"setperm {key} {perm}"))}
 
 @command(applyToContacts=True, name="contact_telemetry", key_size=32)
 async def contact_telemetry(mc, contact):

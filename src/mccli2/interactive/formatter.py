@@ -161,16 +161,21 @@ _NEIGHBOURS = r'''
     src + "Got \(.results_count) neighbours out of \(.neighbours_count):"
     + (if .results_count > 0
        then "\n" + ([.neighbours[] |
-           (if .name then "[\(.pubkey[0:8])] \(.name)" else "[\(.pubkey)]" end)
+           "  " + (if .name then "[\(.pubkey[0:8])] \(.name)" else "[\(.pubkey)]" end)
            + " \(.secs_ago | ago), \(.snr)dB"] | join("\n"))
        else ""
        end)
 '''
 _ACL = r'''
-    [.[] |
-      (if .name then "[\(.key)] \(.name)" else "[\(.key)]" end)
-      + ": \(.perm_hex)"] | join("\n")
+    src + "ACL for \(.name):"
+    + (if (.acl | length) > 0
+       then "\n" + ([.acl[] |
+           "  " + (if .name then "[\(.key)] \(.name)" else "[\(.key)]" end)
+           + ": \(.perm_hex)"] | join("\n"))
+       else ""
+       end)
 '''
+_CLI = r'src + (.text)'
 
 FORMATTERS = {
     "to": "empty",
@@ -209,8 +214,9 @@ FORMATTERS = {
         r' else "login sent to \(.node | clean)" + if .dropped then " (no longer waiting for \(.dropped | clean))" else "" end end'),
     "disconnect": r'src + "disconnected: \(.disconnected | map(clean) | join(", "))"',
     "disconnected": r'src + ("connection lost (\(.reason | clean)): \(.closed | map(clean) | join(", "))" | red)',
-    "cmd": r'src + (.text)',
-    "cli": r'src + (.text)',
+    "cmd": _CLI,
+    "cli": _CLI,
+    "setperm": _CLI,
     "error": 'src + "error: \\(.error | clean)"',
     "connect.error": 'src + "could not connect: \\(.error | clean)"',
     "msg": "empty",

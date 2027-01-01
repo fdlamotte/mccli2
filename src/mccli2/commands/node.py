@@ -1,7 +1,7 @@
 """Commands of a repeater, room or sensor: through a companion (MeshLink) or on a serial line (SerialLink)."""
 from ..backend_mesh import MeshLink
 from ..backend_serial import SerialLink
-from ..backend_companion import resolve_contact
+from ..backend_companion import contacts_of, resolve_contact
 from ..helpers.errors import CmdError, ERR_USAGE, cli_reply
 from .base import command
 
@@ -31,9 +31,11 @@ async def req_acl(link):
             name = "self"
         result.append({**entry, **({"name": name} if name else {}),
                        "perm_hex": f"{entry['perm']:02x}"})
-    return result
+    return {"name": link.contact["adv_name"], "acl": result}
 
-@command(on=MeshLink)
+@command(on=MeshLink, complete={
+    "key": lambda ctx: contacts_of(ctx.target.mc, text=ctx.text) + [("self", "self")]
+})
 async def setperm(link, key, perm):
     """Set a node's ACL permissions."""
     if key == "self" or link.mc.self_info["public_key"].startswith(key.lower()):

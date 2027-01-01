@@ -1,9 +1,12 @@
+import asyncio
+
 from meshcore.events import EventType
 from meshcore import MeshCore
 
 from .base import command
-from ..backend_companion import get_channels
-from ..helpers.errors import CmdError
+from ..backend_companion import get_channels, receiver
+from ..helpers.errors import CmdError, ERR_USAGE
+from ..helpers.json_tools import to_dict
 
 EVENTS = {
     "advert": EventType.ADVERTISEMENT,
@@ -18,6 +21,26 @@ EVENTS = {
 
 def complete_type(ctx):
     return list(EVENTS)
+
+@command(on=MeshCore, session=True, locked=False)   # locked=False is new
+async def watch(mc, sess, type):
+    """Output events of a type until stopped."""
+    if type not in EVENTS:
+        raise CmdError(f"Unknown event {type}", ERR_USAGE)
+    source = sess.name_of(mc)
+    queue = asyncio.Queue(100)   # same bound as v1
+
+    def offer(ev):
+        if not queue.full():     # drop rather than grow forever
+            queue.put_nowait(ev)
+
+    sub = mc.subscribe(EVENTS[type], receiver(mc, offer))   # keeps the name lookups
+    try:
+        while True:
+            ev = await queue.get()
+            sess.emit_result({**to_dict(ev), "source": source})   # goes to the sink if any
+    finally:
+        sub.unsubscribe()
 
 @command(on=MeshCore, session=True, complete={"type": complete_type})
 async def attach_event(mc, sess, type=None):

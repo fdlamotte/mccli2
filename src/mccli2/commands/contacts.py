@@ -86,7 +86,10 @@ async def import_contact(mc, uri):
 async def remove_contact(mc, node):
     """Remove a contact."""
     contact = await resolve_contact(mc, node)
-    return await mc.commands.remove_contact(contact["public_key"])
+    result = await mc.commands.remove_contact(contact["public_key"])
+    if not (isinstance(result, Event) and result.is_error()):
+        mc.contacts.pop(contact["public_key"], None)
+    return result
 
 @command(on=MeshCore)
 async def add_contact(mc, key, type, name):

@@ -9,7 +9,7 @@ from . import navigation, prompt
 from .formatter import add_formatter, remove_formatter
 from ..helpers.errors import CmdError
 
-@command(session=True, everywhere=True,
+@command(session=True, everywhere=True, interactive=True,
          complete={"name": lambda ctx: navigation.destinations(navigation.here, ctx.text)})
 async def to(sess, name):
     """Go to a connection, or talk to a contact or a channel of a companion.
@@ -20,9 +20,7 @@ async def to(sess, name):
     """
     return await navigation.go(navigation.here, name)
 
-to.interactive = True
-
-@command(session=True)
+@command(session=True, interactive=True)
 async def preset_scope(sess, name=None, scope=None):
     """
     Scope of a channel or contact for the companions connected from now on
@@ -39,7 +37,7 @@ async def preset_scope(sess, name=None, scope=None):
         presets[name.lower()] = scope
     return {"name": name, "scope": presets.get(name.lower())}
 
-@command(session=True)
+@command(session=True, interactive=True)
 async def preset_mute(sess, name=None):
     """
     Mute a channel or contact on the companions connected from now on
@@ -51,7 +49,7 @@ async def preset_mute(sess, name=None):
     sess.preset_mutes.add(name.lower())
     return {"name": name, "mute": "on"}
 
-@command(session=True)
+@command(session=True, interactive=True)
 async def preset_unmute(sess, name=None):
     """
     Remove a mute preset
@@ -64,7 +62,7 @@ async def preset_unmute(sess, name=None):
     sess.preset_mutes.discard(name.lower())
     return {"name": name, "mute": "off"}
 
-@command(session=True, shorts={"d": "delete", "e": "empty"})
+@command(session=True, shorts={"d": "delete", "e": "empty"}, interactive=True)
 async def formatter (sess, key, command=None, delete=False, empty=False):
     """ Manage formatters
 
@@ -82,8 +80,6 @@ async def formatter (sess, key, command=None, delete=False, empty=False):
     else:
         add_formatter(key, command)
     return {"status": "ok"}
-
-formatter.interactive = True
 
 async def unread_of(mc, sess):
     """The muted channels and contacts of a companion, with the number of messages kept of each."""
@@ -105,7 +101,7 @@ async def companion_unread(mc, sess):
     """List the muted channels and contacts, with the number of messages not shown yet."""
     return await unread_of(mc, sess)
 
-@command(session=True, name="unread")
+@command(session=True, name="unread", interactive=True)
 async def session_unread(sess):
     """The unread messages of all the companions."""
     res = []
@@ -115,7 +111,7 @@ async def session_unread(sess):
                 res.append({"source": name, **await unread_of(mc, sess)})
     return {"companions": res}
 
-@command(session=True, shorts={"d": "delete"})
+@command(session=True, shorts={"d": "delete"}, interactive=True)
 async def set_prompt(sess, script=None, delete=False):
     """Set the prompt, as a jq script.
 
@@ -134,5 +130,3 @@ async def set_prompt(sess, script=None, delete=False):
             raise CmdError(f"bad prompt: {e}")
         sess.prompt = (script, fn)
     return {"status": "ok"}
-
-session_unread.interactive = True

@@ -27,10 +27,10 @@ async def _resolve_channel(mc, channel):
     return found
 
 def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}, fallback=False,
-            applyToContacts=False, applyToChannels=False, key_size=None, complete=None, conn_param=None,
-            available=None, contact_types=None):
+            applyToContacts=False, applyToChannels=False, key_size=None, complete=None, conn_param=None, available=None, contact_types=None, interactive=False):
     """ Decorator to register a comand """
     def register(fn):
+        fn.interactive = interactive
         if applyToContacts:
             # the command takes (mc, contact, ...): it is registered for a MeshLink (contact is the link's)
             # and for a MeshCore (contact is looked up by the name given as first parameter)
@@ -68,7 +68,7 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
                 link_available = lambda target: matches(target) and (available is None or available(target))
             kernel.register(on_link, name=meshlink_name, on=MeshLink, session=session, shorts=shorts,
                 fallback=fallback, complete=complete, 
-                available=link_available)
+                available=link_available, interactive=interactive)
 
             if session:
                 @functools.wraps(fn)
@@ -95,7 +95,7 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
                     complete={"node": node_complete or (lambda ctx: contacts_of(ctx.target, text=ctx.text)),
                               **(complete or {})},
                     available=(lambda target: matches(target) and (available is None or available(target)))
-                    if types is not None else available)
+                    if types is not None else available, interactive=interactive)
             return fn
 
         if applyToChannels:
@@ -122,11 +122,8 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
                     return await fn(mc, channel, *args, **kwargs)
                 wrapper_params = [sig.parameters["mc"], channel_param] + params[2:]
             on_mc.__signature__ = sig.replace(parameters=wrapper_params)
-            kernel.register(on_mc, name=cmd_name, on=MeshCore, session=session, shorts=shorts,
-                            fallback=fallback,
-                            complete={channel_param.name: channel_complete, **(complete or {})},
-                            available=available)
+            kernel.register(on_mc, name=cmd_name, on=MeshCore, session=session, shorts=shorts, fallback=fallback, complete={channel_param.name: channel_complete, **(complete or {})}, available=available, interactive=interactive)
             return fn
 
-        return kernel.register(fn, name=name, on=on, everywhere=everywhere, session=session, shorts=shorts, fallback=fallback, complete=complete, conn_param=conn_param, available=available)
+        return kernel.register(fn, name=name, on=on, everywhere=everywhere, session=session, shorts=shorts, fallback=fallback, complete=complete, conn_param=conn_param, available=available, interactive=interactive)
     return register(fn) if fn else register

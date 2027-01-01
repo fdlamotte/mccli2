@@ -3,7 +3,8 @@ from meshcore import MeshCore
 
 from ..backend_companion import MIN_PREFIX, get_channels
 from ..commands.base import command
-from ..commands.companion import muted_channels, muted_contacts
+from ..commands.channels import muted_channels
+from ..commands.contacts import muted_contacts
 from . import navigation, prompt
 from .formatter import add_formatter, remove_formatter
 from ..helpers.errors import CmdError

@@ -93,6 +93,21 @@ async def reset_path(mc, contact):
     """Reset the path to a contact."""
     return await mc.commands.reset_path(contact)
 
+@command(applyToContacts=True, name="contact_advert_path")
+async def contact_advert_path(mc, contact):
+    """Request the path stored in a contact's last advert."""
+    return await mc.commands.get_advert_path(contact)
+
+@command(applyToContacts=True, name="contact_reset_advert")
+async def contact_reset_advert(mc, contact):
+    """Reset a contact's last advert time."""
+    updated = dict(contact)
+    updated["last_advert"] = 0
+    result = await mc.commands.update_contact(updated)
+    if not (isinstance(result, Event) and result.is_error()):
+        contact.update(updated)
+    return result
+
 @command(applyToContacts=True)
 async def path(mc, contact, path=None):
     """Show or set the path to a contact.

@@ -15,7 +15,7 @@ from ..backend_mesh import MeshLink
 from ..helpers.json_tools import event_to_dict
 from ..backend_companion import connectables_of, load_contacts, resolve_contact
 from ..backend_companion import is_auto_fetching, set_auto_fetch, sync
-from ..backend_companion import set_flood_scope, scope_of, contacts_of, contact_scope_of, is_muted, set_muted, MIN_PREFIX, get_channels, get_channel_by_name, channels_of, set_channel
+from ..backend_companion import set_flood_scope, scope_of, contacts_of, contact_scope_of, is_muted, set_muted, MIN_PREFIX, get_channels, get_channel_by_name, channels_of, set_channel as write_channel
 from .base import command
 from .contact import login
 
@@ -35,6 +35,53 @@ def _discover_types(value):
     if not 0 <= types <= 0xFF:
         raise CmdError("type is from 0 to 255", ERR_USAGE)
     return types
+
+def _manual_add_enabled(mc):
+    return bool((getattr(mc, "self_info", None) or {}).get("manual_add_contacts"))
+
+def _pending_contacts(ctx):
+    pending = getattr(ctx.target, "pending_contacts", {})
+    return [(contact.get("adv_name") or key, "pending contact",
+             ((key, "pending contact"),))
+            for key, contact in pending.items()]
+
+def _pending_contact(mc, value):
+    pending = getattr(mc, "pending_contacts", {})
+    matches = [(key, contact) for key, contact in pending.items()
+               if str(value) and key.lower().startswith(str(value).lower())
+               or contact.get("adv_name", "").lower() == str(value).lower()]
+    if len(matches) > 1:
+        raise CmdError(f"ambiguous pending contact: {value}", ERR_USAGE)
+    return matches[0] if matches else (None, None)
+
+async def _write_contact(mc, key, node_type, name):
+    if not isinstance(key, str) or len(key) != 64:
+        raise CmdError("key must be a 64-character hexadecimal public key", ERR_USAGE)
+    try:
+        bytes.fromhex(key)
+        node_type = int(node_type, 0) if isinstance(node_type, str) else int(node_type)
+    except (TypeError, ValueError):
+        raise CmdError("type must be a number from 0 to 255", ERR_USAGE) from None
+    if not 0 <= node_type <= 0xff:
+        raise CmdError("type must be a number from 0 to 255", ERR_USAGE)
+    contact = {
+        "public_key": key.lower(),
+        "type": node_type,
+        "flags": 0,
+        "out_path_len": -1,
+        "out_path": "",
+        "out_path_hash_mode": 0,
+        "adv_name": str(name),
+        "adv_lat": 0,
+        "adv_lon": 0,
+        "last_advert": 0,
+    }
+    result = await mc.commands.add_contact(contact)
+    if isinstance(result, Event) and result.is_error():
+        return result
+    if mc.contacts or not mc.contacts_dirty:
+        mc.contacts[contact["public_key"]] = contact
+    return result
 
 @command(on=MeshCore)
 async def infos(mc):
@@ -62,6 +109,38 @@ async def auto_fetch(mc, state=None):
 async def contacts(mc):
     """List contacts."""
     return {"contacts": await load_contacts(mc)}
+
+@command(on=MeshCore, available=_manual_add_enabled)
+async def add_contact(mc, key, type, name):
+    """Add a contact manually."""
+    return await _write_contact(mc, key, type, name)
+
+@command(on=MeshCore, available=_manual_add_enabled,
+         complete={"contact": _pending_contacts})
+async def add_pending(mc, contact):
+    """Add a pending contact."""
+    key, pending = _pending_contact(mc, contact)
+    if pending is None:
+        raise CmdError(f"pending contact not found: {contact}", ERR_USAGE)
+    result = await mc.commands.add_contact(dict(pending))
+    if isinstance(result, Event) and result.is_error():
+        return result
+    mc.pop_pending_contact(key)
+    if mc.contacts or not mc.contacts_dirty:
+        mc.contacts[pending["public_key"]] = pending
+    return result
+
+@command(on=MeshCore, available=_manual_add_enabled)
+async def flush_pending(mc):
+    """Discard all pending contacts."""
+    count = len(mc.pending_contacts)
+    mc.flush_pending_contacts()
+    return {"flushed": count}
+
+@command(on=MeshCore, available=_manual_add_enabled)
+async def pending_contacts(mc):
+    """List pending contacts."""
+    return {"pending_contacts": mc.pending_contacts}
 
 @command(on=MeshCore, session=True, shorts={"f": "full", "t": "type", "j": "json"})
 async def node_discover(mc, session, timeout=5.0, full=False, type="all", json=False):
@@ -256,7 +335,42 @@ async def add_channel(mc, name, channel_key=None):
     nb = next((c["channel_idx"] for c in await get_channels(mc) if not c["channel_name"]), None)
     if nb is None:
         raise CmdError("no free channel slot")
-    return await set_channel(mc, nb, name, secret)
+    return await write_channel(mc, nb, name, secret)
+
+@command(on=MeshCore, name="set_channel",
+         complete={"chan": lambda ctx: channels_of(ctx.target)})
+async def set_channel_command(mc, chan, name, channel_key=None):
+    """Set an existing channel's name and key.
+
+    chan: channel number or name
+    name: new name
+    channel_key: 32 hex digits, kept as it is if not given; none for a # name, whose key comes from the name
+    """
+    if not isinstance(name, str) or not name:
+        raise CmdError("set_channel needs a name (remove_channel frees a slot)", ERR_USAGE)
+    if channel_key is not None and name.startswith("#"):
+        raise CmdError("the key of a # channel is made from its name", ERR_USAGE)
+    chan = str(chan)
+    if chan.isdecimal():
+        nb = int(chan)
+        if nb >= len(await get_channels(mc)):
+            raise CmdError(f"no channel {nb}", ERR_USAGE)
+    else:
+        nb = (await get_channel_by_name(mc, chan))["channel_idx"]
+    secret = None
+    if channel_key is not None:
+        try:
+            secret = bytes.fromhex(channel_key)
+        except (TypeError, ValueError):
+            secret = b""
+        if len(secret) != 16:
+            raise CmdError("a channel key is 32 hex digits", ERR_USAGE)
+    elif not name.startswith("#"):   # a rename: a key made from the name could be guessed
+        current = (await get_channels(mc))[nb]
+        if not current["channel_name"]:
+            raise CmdError(f"channel {nb} is empty: give a key, or use add_channel", ERR_USAGE)
+        secret = bytes.fromhex(current["channel_secret"])
+    return await write_channel(mc, nb, name, secret)
 
 @command(on=MeshCore, complete={"chan": lambda ctx: channels_of(ctx.target)})
 async def remove_channel(mc, chan):
@@ -274,7 +388,7 @@ async def remove_channel(mc, chan):
             raise CmdError(f"no channel {nb}", ERR_USAGE)
     else:
         nb = (await get_channel_by_name(mc, chan))["channel_idx"]
-    return await set_channel(mc, nb, "", bytes(16))
+    return await write_channel(mc, nb, "", bytes(16))
 
 @command(on=MeshCore, complete={"chan": lambda ctx: channels_of(ctx.target)})
 async def chan(mc, chan="0", text="", *, channel_key=None):

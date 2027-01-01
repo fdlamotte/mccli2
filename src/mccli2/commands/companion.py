@@ -524,6 +524,20 @@ async def advert(mc, flood=False):
     """
     return await mc.commands.send_advert(flood)
 
+@command(on=MeshCore)
+async def send_raw(mc, packet):
+    """Send a raw packet.
+
+    packet: hexadecimal packet bytes
+    """
+    try:
+        data = bytes.fromhex(packet)
+    except (TypeError, ValueError):
+        raise CmdError("packet must be hexadecimal", ERR_USAGE) from None
+    if not data:
+        raise CmdError("packet must not be empty", ERR_USAGE)
+    return await mc.commands.send_raw_packet(data)
+
 async def scope_report(mc):
     """The scope set from here (None: none, the device default applies) and the default of the device."""
     res = await mc.commands.get_default_flood_scope()

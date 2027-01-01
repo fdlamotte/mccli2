@@ -129,6 +129,11 @@ async def reset_path(mc, contact):
     """Reset the path to a contact."""
     return await mc.commands.reset_path(contact)
 
+@command(applyToContacts=True, name="contact_disc_path", key_size=32)
+async def contact_disc_path(mc, contact):
+    """Discover and return the current path to a contact."""
+    return _require_reply(contact, await mc.commands.send_path_discovery_sync(contact))
+
 @command(applyToContacts=True, name="contact_advert_path")
 async def contact_advert_path(mc, contact):
     """Request the path stored in a contact's last advert."""

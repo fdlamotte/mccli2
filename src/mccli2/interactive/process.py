@@ -28,17 +28,23 @@ def resolve(here, word):
 def peer_commands(here):
     """What ./name can stand for in a chat: {name: command}, contact_name if there is one, else name,
     provided it acts on a contact (its first parameter is `node`)."""
-    if "node" not in here.send:   # a channel
+    peer_param = "node" if "node" in here.send else "channel" if "chan" in here.send else None
+    if peer_param is None:
         return {}
     on = here.sess.context(here.conn)
     res = {}
     mc = here.sess.get(here.conn)[0]
-    contact = getattr(mc, "contacts", {}).get(here.send["node"])
-    for name in {n.removeprefix("contact_") for o, n in kernel.COMMANDS if o == on}:
-        command = here.sess.find_command(here.conn, "contact_" + name) or here.sess.find_command(here.conn, name)
+    contact = getattr(mc, "contacts", {}).get(here.send["node"]) if peer_param == "node" else None
+    prefix = "contact_" if peer_param == "node" else "channel_"
+    peer = contact
+    for command_on, command_name in kernel.COMMANDS:
+        if command_on != on or not command_name.startswith(prefix):
+            continue
+        command = here.sess.find_command(here.conn, command_name)
         params = user_params(command)
-        if params and params[0].name == "node" and contact and kernel.contact_allowed(command, contact):
-            res[name] = command
+        if params and params[0].name == peer_param and (peer_param == "channel" or
+                (peer and kernel.contact_allowed(command, peer))):
+            res[command_name.removeprefix(prefix)] = command
     return res
 
 def unprefix(here, text, words):
@@ -49,7 +55,8 @@ def unprefix(here, text, words):
         command = peer_commands(here).get(name)
         if command is None:
             raise ValueError(f"not a command of {here.peer}: {head}")
-        return level, text, [command.name, here.send["node"], *words[1:]]
+        peer_arg = here.send.get("node", here.send.get("chan"))
+        return level, text, [command.name, peer_arg, *words[1:]]
     if head.startswith("./") and here.sess.find_command(level.conn, name) is None:   # a typo is not to be sent to the node
         raise ValueError(f"not a command here: {head}")
     return level, text.replace(head, name, 1), [name, *words[1:]]

@@ -5,7 +5,7 @@ import functools
 from meshcore import MeshCore
 
 from ..helpers.errors import CmdError, ERR_USAGE
-from ..backend_companion import contacts_of
+from ..backend_companion import contacts_of, get_channels
 from ..backend_companion import resolve_contact
 from ..backend_mesh import MeshLink
 from ..backend_serial import SerialLink
@@ -15,7 +15,20 @@ kernel.add_context(MeshCore, "Companion")
 kernel.add_context(MeshLink, "Repeater, room and sensor")
 kernel.add_context(SerialLink, "Serial repeater, room and sensor")
 
-def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}, fallback=False, applyToContacts=False, key_size=None, complete=None, conn_param=None, available=None, contact_types=None):
+async def _resolve_channel(mc, channel):
+    if channel is None:
+        return None
+    value = str(channel)
+    channels = await get_channels(mc)
+    found = next((c for c in channels if c["channel_name"] and
+                  (str(c["channel_idx"]) == value or c["channel_name"].lower() == value.lower())), None)
+    if found is None:
+        raise CmdError(f"Channel {channel} not found", ERR_USAGE)
+    return found
+
+def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}, fallback=False,
+            applyToContacts=False, applyToChannels=False, key_size=None, complete=None, conn_param=None,
+            available=None, contact_types=None):
     """ Decorator to register a comand """
     def register(fn):
         if applyToContacts:
@@ -23,6 +36,7 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
             # and for a MeshCore (contact is looked up by the name given as first parameter)
             cmd_name = name or fn.__name__
             sig = inspect.signature(fn)
+            params = list(sig.parameters.values())
             extra = list(sig.parameters.values())[2:]
             types = None if contact_types is None else frozenset(
                 getattr(t, "value", t) for t in (
@@ -56,12 +70,23 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
                 fallback=fallback, complete=complete, 
                 available=link_available)
 
-            @functools.wraps(fn)
-            async def on_mc(mc, node, *args, **kwargs):
-                contact = await resolve_contact(mc, node, key_size)
-                check_contact(contact)
-                return await fn(mc, contact, *args, **kwargs)
-            on_mc.__signature__ = sig.replace(parameters=[inspect.Parameter("mc", inspect.Parameter.POSITIONAL_OR_KEYWORD), inspect.Parameter("node", inspect.Parameter.POSITIONAL_OR_KEYWORD)] + extra)
+            if session:
+                @functools.wraps(fn)
+                async def on_mc(mc, session_arg, node, *args, **kwargs):
+                    contact = await resolve_contact(mc, node, key_size)
+                    check_contact(contact)
+                    return await fn(mc, contact, session_arg, *args, **kwargs)
+                wrapper_params = [sig.parameters["mc"], params[2],
+                                  inspect.Parameter("node", inspect.Parameter.POSITIONAL_OR_KEYWORD)] + list(sig.parameters.values())[3:]
+            else:
+                @functools.wraps(fn)
+                async def on_mc(mc, node, *args, **kwargs):
+                    contact = await resolve_contact(mc, node, key_size)
+                    check_contact(contact)
+                    return await fn(mc, contact, *args, **kwargs)
+                wrapper_params = [sig.parameters["mc"],
+                                  inspect.Parameter("node", inspect.Parameter.POSITIONAL_OR_KEYWORD)] + extra
+            on_mc.__signature__ = sig.replace(parameters=wrapper_params)
             on_mc.contact_types = types
             node_complete = (complete or {}).get("node")
             if node_complete is None and types is not None:
@@ -71,6 +96,36 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
                               **(complete or {})},
                     available=(lambda target: matches(target) and (available is None or available(target)))
                     if types is not None else available)
+            return fn
+
+        if applyToChannels:
+            cmd_name = name or fn.__name__
+            sig = inspect.signature(fn)
+            params = list(sig.parameters.values())
+            channel_param = params[1]
+            channel_complete = (complete or {}).get(channel_param.name)
+            if channel_complete is None:
+                channel_complete = lambda ctx: [(c["channel_name"], f"channel {c['channel_idx']}")
+                                                 for c in getattr(ctx.target, "channels", [])
+                                                 if c["channel_name"]]
+
+            if session:
+                @functools.wraps(fn)
+                async def on_mc(mc, session_arg, channel=None, *args, **kwargs):
+                    channel = await _resolve_channel(mc, channel)
+                    return await fn(mc, channel, session_arg, *args, **kwargs)
+                wrapper_params = [sig.parameters["mc"], params[2], channel_param] + params[3:]
+            else:
+                @functools.wraps(fn)
+                async def on_mc(mc, channel=None, *args, **kwargs):
+                    channel = await _resolve_channel(mc, channel)
+                    return await fn(mc, channel, *args, **kwargs)
+                wrapper_params = [sig.parameters["mc"], channel_param] + params[2:]
+            on_mc.__signature__ = sig.replace(parameters=wrapper_params)
+            kernel.register(on_mc, name=cmd_name, on=MeshCore, session=session, shorts=shorts,
+                            fallback=fallback,
+                            complete={channel_param.name: channel_complete, **(complete or {})},
+                            available=available)
             return fn
 
         return kernel.register(fn, name=name, on=on, everywhere=everywhere, session=session, shorts=shorts, fallback=fallback, complete=complete, conn_param=conn_param, available=available)

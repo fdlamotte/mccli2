@@ -562,15 +562,26 @@ async def preset_scope(sess, name=None, scope=None):
         presets[name.lower()] = scope
     return {"name": name, "scope": presets.get(name.lower())}
 
+@command(applyToChannels=True, session=True,
+         complete={"destination": _other_companions})
+async def channel_copy(mc, channel, session, destination):
+    """Copy a channel to another connected companion."""
+    if destination == session.name_of(mc):
+        raise CmdError("destination must be another companion", ERR_USAGE)
+    target, lock = session.get(destination)
+    key = None if channel["channel_name"].startswith("#") else channel["channel_secret"]
+    async with lock:
+        return await add_channel(target, channel["channel_name"], key)
+
 async def find_channel(mc, channel):
-    """The named channel of number or name `channel`."""
+    """The named channel of number or name."""
     found = next((c for c in await get_channels(mc) if c["channel_name"] and
-                  (str(c["channel_idx"]) == channel or c["channel_name"].lower() == channel.lower())), None)
+                  (str(c["channel_idx"]) == str(channel) or c["channel_name"].lower() == str(channel).lower())), None)
     if found is None:
         raise CmdError(f"Channel {channel} not found")
     return found
 
-@command(on=MeshCore, complete={"channel": lambda ctx: channels_of(ctx.target)})
+@command(applyToChannels=True)
 async def channel_scope(mc, channel=None, scope=None):
     """
     Scope of a channel on this companion, applied when entering it with `to`
@@ -581,12 +592,13 @@ async def channel_scope(mc, channel=None, scope=None):
     channels = await get_channels(mc)
     if channel is None:
         return {"channel_scopes": {c["channel_name"]: c["scope"] for c in channels if "scope" in c}}
-    found = await find_channel(mc, channel)
+    if not isinstance(channel, dict):
+        channel = await find_channel(mc, channel)
     if scope in ("0", ""):
-        found.pop("scope", None)
+        channel.pop("scope", None)
     elif scope is not None:
-        found["scope"] = scope
-    return {"channel": found["channel_name"], "scope": found.get("scope")}
+        channel["scope"] = scope
+    return {"channel": channel["channel_name"], "scope": channel.get("scope")}
 
 @command(on=MeshCore, complete={"node": lambda ctx: contacts_of(ctx.target, text=ctx.text)})
 async def contact_scope(mc, node=None, scope=None):
@@ -638,7 +650,7 @@ async def muted_contacts(mc):
     await mc.ensure_contacts()
     return [c for c in mc.contacts.values() if is_muted(mc, c["public_key"][:MIN_PREFIX])]
 
-@command(on=MeshCore, complete={"channel": lambda ctx: channels_of(ctx.target)})
+@command(applyToChannels=True)
 async def channel_mute(mc, channel=None):
     """
     Mute a channel on this companion: its messages are kept, and shown when unmuted or entered with `to`
@@ -647,18 +659,23 @@ async def channel_mute(mc, channel=None):
     """
     if channel is None:
         return {"channel_mutes": [c["channel_name"] for c in await muted_channels(mc)]}
-    found = await find_channel(mc, channel)
-    set_muted(mc, f"ch{found['channel_idx']}", True)
-    return {"channel": found["channel_name"], "mute": "on"}
+    if not isinstance(channel, dict):
+        channel = await find_channel(mc, channel)
+    set_muted(mc, f"ch{channel['channel_idx']}", True)
+    return {"channel": channel["channel_name"], "mute": "on"}
 
-@command(on=MeshCore, session=True, complete={"channel": lambda ctx: channels_of(ctx.target)})
-async def channel_unmute(mc, sess, channel=None):
+@command(applyToChannels=True, session=True)
+async def channel_unmute(mc, channel=None, sess=None):
     """
     Unmute a channel on this companion, and show the messages kept
 
     channel: channel number or name; nothing unmutes all the channels
     """
-    found = await muted_channels(mc) if channel is None else [await find_channel(mc, channel)]
+    if channel is not None and not isinstance(channel, dict):
+        if hasattr(channel, "show_kept") and isinstance(sess, str):
+            channel, sess = sess, channel
+        channel = await find_channel(mc, channel)
+    found = await muted_channels(mc) if channel is None else [channel]
     for c in found:
         set_muted(mc, f"ch{c['channel_idx']}", False)
     sess.show_kept()

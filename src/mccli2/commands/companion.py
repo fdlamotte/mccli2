@@ -95,6 +95,11 @@ async def infos(mc):
         return res
     return mc.self_info
 
+@command(on=MeshCore)
+async def reboot(mc):
+    """Reboot the companion."""
+    return await mc.commands.reboot()
+
 @command(on=MeshCore, complete={"state": lambda ctx: ["on", "off"]})
 async def auto_fetch(mc, state=None):
     """Fetch messages as they arrive, or leave them in the companion.
@@ -113,6 +118,18 @@ async def auto_fetch(mc, state=None):
 async def contacts(mc):
     """List contacts."""
     return {"contacts": await load_contacts(mc)}
+
+@command(on=MeshCore,
+         complete={"node": lambda ctx: contacts_of(ctx.target, text=ctx.text)})
+async def remove_contact(mc, node):
+    """Remove a contact from the companion."""
+    contact = await resolve_contact(mc, node, key_size=32)
+    result = await mc.commands.remove_contact(contact)
+    if isinstance(result, Event) and result.is_error():
+        return result
+    key = contact if isinstance(contact, str) else contact["public_key"]
+    mc.contacts.pop(key, None)
+    return result
 
 @command(on=MeshCore)
 async def add_contact(mc, key, type, name):

@@ -30,8 +30,9 @@ def _candidates(items, text):
         c = it if isinstance(it, Candidate) else Candidate(it) if isinstance(it, str) else Candidate(*it)
         # listed once, under its text; completed from an alias only for someone who starts typing that
         for t, meta in [(c.text, c.meta), *c.aliases]:
-            if t not in seen and t.lower().startswith(text.lower()):
-                seen.add(t)
+            identity = (t, meta)
+            if identity not in seen and t.lower().startswith(text.lower()):
+                seen.add(identity)
                 res.append(Candidate(t, meta))
                 break
     return res

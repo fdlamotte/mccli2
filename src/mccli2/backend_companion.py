@@ -237,11 +237,13 @@ def contacts_of(mc, types=None, text=""):
         if types is not None and c.get("type") not in types:
             continue
         name, kind = c.get("adv_name"), CONTACT_TYPES.get(c.get("type"), "")
-        key = c["public_key"][:MIN_PREFIX] if by_key else None
+        key = c["public_key"][:MIN_PREFIX]
+        meta = f"{kind} ({key})" if kind else key
         if name:
-            res.append((name, kind, ((key, f"{name} ({kind})"),)) if key else (name, kind))
-        elif key:
-            res.append((key, kind))
+            aliases = ((key, f"{name} ({kind})"),) if by_key else ()
+            res.append((name, meta, aliases))
+        elif by_key:
+            res.append((key, meta))
     return res
 
 def connectables_of(mc, text=""):

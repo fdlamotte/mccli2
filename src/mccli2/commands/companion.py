@@ -138,6 +138,21 @@ async def add_contact(mc, key, type, name):
         raise CmdError("add_contact requires manual_add_contacts to be enabled", ERR_USAGE)
     return await _write_contact(mc, key, type, name)
 
+def _other_companions(ctx):
+    source = getattr(ctx.target, "mc", ctx.target)
+    return [(name, "companion") for name in ctx.sess.connections
+            if name != ctx.sess.name_of(source)]
+
+@command(applyToContacts=True, session=True, complete={"destination": _other_companions})
+async def contact_copy(mc, contact, session, destination):
+    """Copy a contact to another connected companion."""
+    if destination == session.name_of(mc):
+        raise CmdError("destination must be another companion", ERR_USAGE)
+    target, lock = session.get(destination)
+    async with lock:
+        return await _write_contact(target, contact["public_key"],
+                                     contact.get("type", 0), contact.get("adv_name", ""))
+
 @command(on=MeshCore, available=_manual_add_enabled,
          complete={"contact": _pending_contacts})
 async def add_pending(mc, contact):

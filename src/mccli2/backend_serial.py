@@ -9,11 +9,14 @@ import serial
 import serial.tools.list_ports
 import serial_asyncio_fast
 
-from .helpers.errors import CmdError, ERR_CONNECT, ERR_DEVICE, ERR_NO_CONNECTION, ERR_NO_REPLY
+from .helpers.errors import CmdError, ERR_CONNECT, ERR_NO_CONNECTION, ERR_NO_REPLY, cli_reply
 
 SETTLE = 0.5  # seconds the line is given to settle after opening
 REPLY_WAIT = 3  # seconds to wait for the first line of an answer
 QUIET = 0.3  # seconds of silence that end an answer
+ECHO_CUT = 140  # bytes: a node echoes no more than its command buffer holds (about 150 to 160)
+
+NEVER_ANSWERS = ("reboot", "clkreboot", "poweroff", "shutdown")
 
 def scan():
     """The serial ports of this machine, as {short name: {"address", "description"}}."""
@@ -36,6 +39,7 @@ class Reply:
 
     def __init__(self, echo):
         self.echo, self.lines = echo, []
+        self.echoed = False
         self.first, self.more = asyncio.Event(), asyncio.Event()
 
 class SerialLink:
@@ -76,9 +80,11 @@ class SerialLink:
         if w is None:
             self.emit({"event": "line", "text": line})
         elif not w.first.is_set():
-            if line.strip() == w.echo:  # the echo of our command
+            seen = line.strip()
+            if seen.endswith(w.echo) or len(seen.encode()) >= ECHO_CUT and w.echo.startswith(seen):  # the echo of our command
+                w.echoed = True
                 return
-            if line.startswith("  ->"):
+            if w.echoed and line.startswith("  ->"):   # before the echo: the answer to an earlier command
                 w.lines.append(reply_text(line))
                 w.first.set()
             else:  # something the repeater printed on its own meanwhile
@@ -97,6 +103,8 @@ class SerialLink:
             try:
                 await asyncio.wait_for(w.first.wait(), REPLY_WAIT)
             except asyncio.TimeoutError:
+                if w.echoed and w.echo in NEVER_ANSWERS:
+                    return ""
                 raise CmdError(f"no reply on {self.port}", ERR_NO_REPLY) from None
             while True:  # more lines of the answer, until the line has been quiet for a moment
                 w.more.clear()
@@ -106,10 +114,7 @@ class SerialLink:
                     break
         finally:
             self.waiting = None
-        reply = "\n".join(w.lines).rstrip()
-        if reply.startswith(("Unknown command", "Error")):
-            raise CmdError(reply, ERR_DEVICE)
-        return reply
+        return cli_reply("\n".join(w.lines).rstrip())
 
     async def disconnect(self):
         self.task.cancel()

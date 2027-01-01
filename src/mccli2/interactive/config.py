@@ -6,7 +6,7 @@ from pathlib import Path
 from prompt_toolkit.history import FileHistory, InMemoryHistory
 
 from ..helpers import line_parser
-from .process import has_secret, cut_secret
+from .secret_lines import has_secret, has_cli_secret, cut_secret
 
 def config_dir():
     """~/.config/mccli2 on Linux ($XDG_CONFIG_HOME is followed), ~/.mccli2 elsewhere."""
@@ -16,13 +16,13 @@ def config_dir():
     return Path.home() / ".mccli2"
 
 def holds_secret(line):
-    """Whether a typed line carries a password or a pin."""
+    """Whether a typed line carries a password, a pin or a channel key."""
     words = []
     for text, _, _, is_op in [*line_parser.tokenize(line)[0], (";", 0, 0, True)]:
         if not is_op:
             words.append(text)
             continue
-        if len(words) > 1 and has_secret(words):   # a command alone (login) says nothing
+        if len(words) > 1 and (has_secret(words) or has_cli_secret(words)):   # a command alone (login) says nothing
             return True
         words = []
     return cut_secret(line)

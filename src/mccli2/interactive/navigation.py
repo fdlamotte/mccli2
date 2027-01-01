@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 from meshcore import MeshCore, EventType
 
+from . import prompt
 from ..backend_companion import contacts_of, channels_of, resolve_contact, get_channels, set_flood_scope, scope_of, contact_scope_of, CONTACT_TYPES
 from ..helpers import completion
 from .formatter import printable
@@ -40,10 +41,18 @@ async def find_peer(sess, conn, name):
         lock = contextlib.nullcontext()
     async with lock:
         # a channel is set up by the user, a contact name is whatever a node advertises: the channel wins
-        named = [c for c in await get_channels(mc) if c["channel_name"].lower() == name.lower()]
+        try:
+            channels = await get_channels(mc)
+        except CmdError:
+            if name.startswith("#"):   # only a channel is called that: not to be taken for a contact
+                raise
+            channels = []   # unreadable just now: a contact can still be talked to
+        named = [c for c in channels if c["channel_name"].lower() == name.lower()]
         if named:
             channel = next((c for c in named if c["channel_name"] == name), named[0])
-            return channel["channel_name"], {"cmd": "chan", "chan": str(channel["channel_idx"])}
+            # with its key: the slot may be given to another channel while the chat lasts
+            return channel["channel_name"], {"cmd": "chan", "chan": str(channel["channel_idx"]),
+                                             "channel_key": channel.get("channel_secret")}
         try:
             contact = await resolve_contact(mc, name)
             if contact.get("type") == REPEATER:
@@ -137,7 +146,13 @@ async def go(here, name):
     if conn is not None:
         await enter_scope(sess, conn, peer_scope(sess.get(conn)[0], send))
     here.move(conn, peer, send)
-    return {"current": conn, "chat": peer} if peer else {"current": conn}
+    sess.show_kept()   # of the chat entered
+    info = prompt.data(here)
+    res = {"current": conn, "chat": peer} if peer else {"current": conn}
+    res |= {k: info[k] for k in ("type", "kind", "device", "gateway", "scope") if info[k] is not None}
+    if info["contact"]:
+        res["path"] = info["path"]   # None: flood
+    return res
 
 def peers(here, conn, text=""):
     """Who can be talked to on connection `conn`, as Candidates; nobody if it is not a companion.

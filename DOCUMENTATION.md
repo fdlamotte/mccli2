@@ -43,12 +43,24 @@ List commands, or document one.
 - `name`: command ("/name" for root)
 - `of`: connection whose commands are meant (default: the root ones)
 
+### `preset_mute [name=None]`
+
+Mute a channel or contact on the companions connected from now on
+
+- `name`: channel or contact name; nothing lists the presets
+
 ### `preset_scope [name=None] [scope=None]`
 
 Scope of a channel or contact for the companions connected from now on
 
 - `name`: channel or contact name; nothing lists the presets
 - `scope`: scope name, * for unscoped, 0 removes the preset; nothing shows it
+
+### `preset_unmute [name=None]`
+
+Remove a mute preset
+
+- `name`: channel or contact name; nothing removes all the presets
 
 ### `scan [timeout=5.0] [kind=all]`
 
@@ -57,9 +69,29 @@ Scan for what can be connected: BLE companions, TCP companions (mDNS), serial po
 - `timeout`: seconds (BLE and mDNS)
 - `kind`: all, ble, tcp, serial
 
+### `set_prompt [script=None] [delete=False]`
+
+Set the prompt, as a jq script.
+
+- `script`: gives the text from: conn, type (companion, link or serial), device, gateway, peer, chat (contact or channel), companion (the connection gone through), target (who is talked to: the peer, or the node of a link), kind (client, repeater, room, sensor or channel), contact, channel, path, scope, unread, total_unread; colors as for formatter; helpers: route, scoped, waiting (|path, |scope, (unread), empty if none), tint(kind), colored(text) by the kind of the target; nothing shows the current one
+- `delete`: -d; go back to the default prompt
+
+Short options: `-d` = `--delete`
+
+### `unread`
+
+The unread messages of all the companions.
+
 ## Companion commands
 
 Usable when the current connection is a MeshCore.
+
+### `add_channel <name> [channel_key=None]`
+
+Add a channel, in the first free slot
+
+- `name`: channel name
+- `channel_key`: 32 hex digits, random if not given (see the result); none for a # name, whose key comes from the name
 
 ### `advert [flood=False]`
 
@@ -88,12 +120,24 @@ Send a message through a channel
 - `chan`: channel number or name
 - `text`: text to send
 
+### `channel_mute [channel=None]`
+
+Mute a channel on this companion: its messages are kept, and shown when unmuted or entered with `to`
+
+- `channel`: channel number or name; nothing lists the muted ones
+
 ### `channel_scope [channel=None] [scope=None]`
 
 Scope of a channel on this companion, applied when entering it with `to`
 
 - `channel`: channel number or name; nothing lists the scopes
 - `scope`: scope name, * for unscoped, 0 removes it; nothing shows it
+
+### `channel_unmute [channel=None]`
+
+Unmute a channel on this companion, and show the messages kept
+
+- `channel`: channel number or name; nothing unmutes all the channels
 
 ### `channels`
 
@@ -124,9 +168,29 @@ Connect to a repeater, room or sensor via the companion.
 
 Short options: `-p` = `--password`, `-t` = `--timeout`, `-a` = `--nowait`
 
+### `contact_cli <node> <text>`
+
+Run a line in a contact's CLI.
+
+### `contact_flags <node> [field=None] [value=None] [json=False]`
+
+Show or set the flags of a contact.
+
+- `field`: nothing shows all flags; a decimal or 0x-prefixed hexadecimal value sets all flags, or a flag name selects one field
+- `value`: for a named field, its new boolean value
+- `json`: -j; show flags and their bit decomposition as JSON
+
+Short options: `-j` = `--json`
+
 ### `contact_info <node>`
 
 Show a contact.
+
+### `contact_mute [node=None]`
+
+Mute a contact on this companion: its messages are kept, and shown when unmuted or on entering its chat with `to`
+
+- `node`: contact name; nothing lists the muted ones
 
 ### `contact_scope [node=None] [scope=None]`
 
@@ -145,6 +209,12 @@ The trace goes to a repeater or a room; for other contacts, it stops at the last
 
 Short options: `-d` = `--toDest`
 
+### `contact_unmute [node=None]`
+
+Unmute a contact on this companion, and show the messages kept
+
+- `node`: contact name; nothing unmutes all the contacts
+
 ### `contacts`
 
 List contacts.
@@ -154,6 +224,12 @@ List contacts.
 Stop showing the events of a type.
 
 - `type`: one given to attach_event
+
+### `get [name=None] [json=False]`
+
+Get a companion setting, or the complete companion snapshot.
+
+Short options: `-j` = `--json`
 
 ### `infos`
 
@@ -172,10 +248,17 @@ Short options: `-p` = `--password`, `-t` = `--timeout`, `-a` = `--nowait`
 
 ### `msg <node> <text>`
 
-Send a message.
+Send a message, and wait for its ack.
 
 - `node`: contact name (companion only)
 - `text`: message
+- `retries`: -r; how many times to send again if no ack comes back (interactive: 3 by default)
+- `floodAfter`: -a; attempts made on the known path before it is reset, to flood
+- `maxFlood`: -f; maximum attempts made while flooding
+- `timeout`: -t; seconds to wait for the ack of each attempt (0: what the companion suggests)
+- `noack`: -n; send once and do not wait for the ack
+
+Short options: `-r` = `--retries`, `-a` = `--floodAfter`, `-f` = `--maxFlood`, `-t` = `--timeout`, `-n` = `--noack`
 
 ### `node_discover [timeout=5.0]`
 
@@ -183,9 +266,18 @@ Discover nodes in range.
 
 - `timeout`: seconds to wait for answers
 
-### `path <node>`
+### `path <node> [path=None]`
 
-Show the path to a contact.
+Show or set the path to a contact.
+
+- `node`: contact name (companion only)
+- `path`: nothing shows the current path; hops in hex, like aabb,ccdd, with an optional :mode (bytes per hop, minus 1), or 0 for direct
+
+### `remove_channel <chan>`
+
+Remove a channel
+
+- `chan`: channel number or name
 
 ### `reset_path <node>`
 
@@ -193,18 +285,28 @@ Reset the path to a contact.
 
 ### `scope [scope=None] [force_unscoped=False]`
 
-Sets scope
+Show or set the scope
 
-- `scope`: scope name, 0 or nothing resets and * forces unscope msgs
+- `scope`: nothing shows it; a scope name sets it, 0 goes back to the device default, * sends unscoped
 - `force_unscoped`: same as *
 
 Short options: `-u` = `--force_unscoped`
+
+### `set <name> <value> [json=False]`
+
+Set a companion setting, or fall back to the companion CLI.
+
+Short options: `-j` = `--json`
 
 ### `trace <path>`
 
 Trace a path, to get the SNR at each hop.
 
 - `path`: hashes of the repeaters, as 6a,61 or 6a61; append :1 (2 bytes) or :2 (4 bytes) to a path without commas
+
+### `unread`
+
+List the muted channels and contacts, with the number of messages not shown yet.
 
 ## Repeater, room and sensor commands
 
@@ -213,6 +315,20 @@ Usable when the current connection is a MeshLink.
 ### `cmd <text>`
 
 Run a line in the node's CLI (used for unknown commands).
+
+### `contact_cli <text>`
+
+Run a line in a contact's CLI.
+
+### `contact_flags [field=None] [value=None] [json=False]`
+
+Show or set the flags of a contact.
+
+- `field`: nothing shows all flags; a decimal or 0x-prefixed hexadecimal value sets all flags, or a flag name selects one field
+- `value`: for a named field, its new boolean value
+- `json`: -j; show flags and their bit decomposition as JSON
+
+Short options: `-j` = `--json`
 
 ### `contact_info`
 
@@ -241,14 +357,24 @@ Short options: `-p` = `--password`, `-t` = `--timeout`, `-a` = `--nowait`
 
 ### `msg <text>`
 
-Send a message.
+Send a message, and wait for its ack.
 
 - `node`: contact name (companion only)
 - `text`: message
+- `retries`: -r; how many times to send again if no ack comes back (interactive: 3 by default)
+- `floodAfter`: -a; attempts made on the known path before it is reset, to flood
+- `maxFlood`: -f; maximum attempts made while flooding
+- `timeout`: -t; seconds to wait for the ack of each attempt (0: what the companion suggests)
+- `noack`: -n; send once and do not wait for the ack
 
-### `path`
+Short options: `-r` = `--retries`, `-a` = `--floodAfter`, `-f` = `--maxFlood`, `-t` = `--timeout`, `-n` = `--noack`
 
-Show the path to a contact.
+### `path [path=None]`
+
+Show or set the path to a contact.
+
+- `node`: contact name (companion only)
+- `path`: nothing shows the current path; hops in hex, like aabb,ccdd, with an optional :mode (bytes per hop, minus 1), or 0 for direct
 
 ### `req_status`
 

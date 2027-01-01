@@ -1,6 +1,7 @@
 import asyncio
 import re
 import string
+import time
 
 from bleak import BleakScanner
 from bleak.exc import BleakError
@@ -15,6 +16,7 @@ import serial
 from .backend_serial import open_error
 from .helpers.errors import CmdError
 from .helpers.errors import *
+from .helpers.json_tools import event_to_dict
 
 DEFAULT_TCP_PORT = 5000   # the port of a companion's TCP interface
 DEFAULT_BAUD = 115200
@@ -125,7 +127,7 @@ async def sync(mc):
         count += 1
     return count
 
-MESSAGES = (EventType.CONTACT_MSG_RECV, EventType.CHANNEL_MSG_RECV, EventType.CHANNEL_DATA_RECV)   # all that fetching may give
+MESSAGES = (EventType.CONTACT_MSG_RECV, EventType.CHANNEL_MSG_RECV, EventType.CHANNEL_DATA_RECV)
 
 async def name_message(mc, ev):
     """A received message with the names of its sender and channel; None for the reply to a CLI
@@ -179,6 +181,33 @@ async def set_auto_fetch(mc, on):
         await (mc.start_auto_message_fetching() if on else mc.stop_auto_message_fetching())
     return was
 
+MIN_REPLY_WAIT = 5  # seconds; the node's suggested timeout is used when it is longer
+
+async def send_cmd(mc, contact, text):
+    """Send CLI text to a contact and return its reply."""
+    waiting = asyncio.create_task(mc.wait_for_event(
+        EventType.CONTACT_MSG_RECV,
+        attribute_filters={"pubkey_prefix": contact["public_key"][:12], "txt_type": 1},
+        timeout=60))
+    was_fetching = None
+    try:
+        was_fetching = await set_auto_fetch(mc, True)
+        sent = await mc.commands.send_cmd(contact, text)
+        if sent is None or sent.type == EventType.ERROR:
+            raise CmdError(f"could not send: {sent.payload if sent else 'no answer'}",
+                           ERR_DEVICE if sent else ERR_NO_REPLY)
+        wait = max(sent.payload.get("suggested_timeout", 0) / 800, MIN_REPLY_WAIT)
+        reply = await asyncio.wait_for(waiting, wait)
+    except asyncio.TimeoutError:
+        reply = None
+    finally:
+        waiting.cancel()
+        if was_fetching is False:
+            await set_auto_fetch(mc, False)
+    if reply is None:
+        raise CmdError(f"no reply from {contact['adv_name']} (is the companion in its ACL? try login)", ERR_NO_REPLY)
+    return reply.payload["text"]
+
 def match_mdns(name, services):
     """The mDNS service (see mdns_discover) that `name` designates: the one with that node name,
     else the one whose node name or host name contains it; case does not matter. None if there is none,
@@ -208,11 +237,13 @@ def contacts_of(mc, types=None, text=""):
         if types is not None and c.get("type") not in types:
             continue
         name, kind = c.get("adv_name"), CONTACT_TYPES.get(c.get("type"), "")
-        key = c["public_key"][:MIN_PREFIX] if by_key else None
+        key = c["public_key"][:MIN_PREFIX]
+        meta = f"{kind} ({key})" if kind else key
         if name:
-            res.append((name, kind, ((key, f"{name} ({kind})"),)) if key else (name, kind))
-        elif key:
-            res.append((key, kind))
+            aliases = ((key, f"{name} ({kind})"),) if by_key else ()
+            res.append((name, meta, aliases))
+        elif by_key:
+            res.append((key, meta))
     return res
 
 def connectables_of(mc, text=""):
@@ -229,6 +260,15 @@ MIN_PREFIX = 12   # hex digits of a key prefix: the 6 bytes the radio addresses 
 class AmbiguousContact(Exception):
     """Several contacts answer to what was typed. Not a CmdError: `to` must not take it for an unknown name."""
     code = ERR_USAGE
+
+async def load_contacts(mc):
+    """The contacts, read from the radio the first time. meshcore's ensure_contacts does not tell a failure."""
+    if not mc.contacts:
+        res = await mc.commands.get_contacts()
+        if res.type == EventType.ERROR:
+            error = event_to_dict(res)
+            raise CmdError(f"could not read the contacts: {error['error']}", error["error_code"])
+    return mc.contacts
 
 async def resolve_contact(mc, node, key_size=None):
     def find():   # names are whatever nodes advertise: never take the first of several
@@ -249,7 +289,7 @@ async def resolve_contact(mc, node, key_size=None):
         return contact
     if key_size and is_key(node, key_size):
         return node
-    await mc.ensure_contacts()
+    await load_contacts(mc)
     contact = find()
     if contact is None:
         raise CmdError(f"unknown contact: {node}")
@@ -280,16 +320,52 @@ def contact_scope_of(mc, contact):
     presets = getattr(mc, "preset_scopes", None)
     return presets.get(contact.get("adv_name", "").lower()) if isinstance(presets, dict) else None
 
+# Muting is ours, the companion knows nothing of it. As for scopes: set on a companion, else preset.
+# A chat is told by its key: ch<number> of a channel, first MIN_PREFIX hex digits of the key of a contact.
+
+def chat_key(message):
+    """The key of the chat a received message (its payload) belongs to, None if it does not tell."""
+    if "channel_idx" in message:
+        return f"ch{message['channel_idx']}"
+    return message.get("pubkey_prefix") or None
+
+def is_muted(mc, key):
+    own = getattr(mc, "mutes", None)
+    if isinstance(own, dict) and key in own:
+        return own[key]
+    presets = getattr(mc, "preset_mutes", None)
+    if not isinstance(presets, set) or not presets:
+        return False
+    if key.startswith("ch"):
+        name = next((c["channel_name"] for c in getattr(mc, "channels", []) if f"ch{c['channel_idx']}" == key), "")
+    else:
+        name = (mc.get_contact_by_key_prefix(key) or {}).get("adv_name", "")
+    return name.lower() in presets
+
+def set_muted(mc, key, muted):
+    if not isinstance(getattr(mc, "mutes", None), dict):
+        mc.mutes = {}
+    mc.mutes[key] = muted   # False is recorded too, whatever the preset says
+
 async def get_channels(mc):
     if hasattr(mc, 'channels'):
         return mc.channels
-    channels = []
+    channels, failures = [], 0
     defaults = getattr(mc, "preset_scopes", None)
     defaults = defaults if isinstance(defaults, dict) else {}
     while True:
         res = await mc.commands.get_channel(len(channels))
-        if res.type == EventType.ERROR:
-            break
+        if res.type == EventType.ERROR or res.payload.get("channel_idx") != len(channels):
+            # "not found" (or unsupported) ends the list; else it is a stray error or the reply to another question
+            if res.type == EventType.ERROR and res.payload.get("error_code") in (1, 2):
+                break
+            silent = res.payload.get("reason") == "no_event_received"
+            failures += 1
+            if silent or failures > 5:   # a list given up on is not kept
+                raise CmdError(f"could not read channel {len(channels)}", ERR_NO_REPLY if silent else ERR_DEVICE)
+            await asyncio.sleep(0.2)
+            continue
+        failures = 0
         info = res.payload
         info["channel_secret"] = info["channel_secret"].hex()
         if info["channel_name"].lower() in defaults:
@@ -297,6 +373,28 @@ async def get_channels(mc):
         channels.append(info)
     mc.channels = channels
     return channels
+
+async def set_channel(mc, nb, name, key=None):
+    """Writes channel slot `nb` and puts what the companion then holds in the list; an empty name frees the slot.
+    Without a key, meshcore makes one from the name: only right for a name starting with #."""
+    channels = await get_channels(mc)
+    res = await mc.commands.set_channel(nb, name, key)
+    if res.type != EventType.ERROR:
+        if isinstance(getattr(mc, "mutes", None), dict):
+            mc.mutes.pop(f"ch{nb}", None)   # it was said of the channel that was there
+        res = await mc.commands.get_channel(nb)
+    stray = res.type != EventType.ERROR and res.payload.get("channel_idx", nb) != nb   # the reply to another question
+    if res.type == EventType.ERROR or stray:
+        del mc.channels   # what the slot holds is not known: the list is read again
+        if stray:
+            raise CmdError(f"channel {nb} was written but could not be read back", ERR_DEVICE)
+    else:
+        res.payload["channel_secret"] = res.payload["channel_secret"].hex()
+        preset = (getattr(mc, "preset_scopes", None) or {}).get(res.payload["channel_name"].lower())
+        if preset:   # as a channel read with the list gets it
+            res.payload["scope"] = preset
+        channels[nb] = res.payload
+    return res
 
 async def get_channel_by_name (mc, name):
     if not hasattr(mc, 'channels') :
@@ -307,3 +405,85 @@ async def get_channel_by_name (mc, name):
             return c
 
     raise CmdError(f"Channel {name} not found")
+
+async def flood_contact(mc, contact):
+    """Resets the path to `contact` (or a key prefix), so that what is sent next floods."""
+    if isinstance(contact, str) and len(contact) < 64:   # resetting takes the whole key
+        await mc.ensure_contacts()
+        contact = mc.get_contact_by_key_prefix(contact) or contact
+        if isinstance(contact, str):
+            return
+    res = await mc.commands.reset_path(contact)
+    if isinstance(contact, dict) and res.type != EventType.ERROR:
+        contact["out_path"], contact["out_path_len"] = "", -1
+
+async def send_msg_acked(mc, contact, text, retries=0, flood_after=2, max_flood=1, timeout=0.0):
+    """Sends a message until it is acked, at most 1 + `retries` times.
+
+    ``retries`` is the number of additional firmware attempts. Once flooding
+    starts, at most ``max_flood`` attempts are made there. A contact already
+    marked as flood counts its first send against that limit. The MSG_SENT
+    type is authoritative when it differs from the cached contact path.
+    """
+    name = contact["adv_name"] if isinstance(contact, dict) else contact
+    notify = getattr(mc, "notify", None)
+    timestamp = int(time.time())   # the same for all attempts: their number tells them apart
+    attempts = retries + 1
+    flood = isinstance(contact, dict) and contact.get("out_path_len", -1) < 0
+    flood_attempts = 0
+    sent = {}          # expected ack code -> MSG_SENT of its attempt: a late ack of an earlier one counts
+    sent_attempts = 0
+    last_error = None
+    received = set()   # ack codes heard, maybe before send_msg returned
+    acked = asyncio.get_running_loop().create_future()
+
+    def check():
+        code = next((c for c in sent if c in received), None)
+        if code is not None and not acked.done():
+            acked.set_result(code)
+
+    def on_ack(event):
+        received.add(event.attributes.get("code"))
+        check()
+
+    subscription = mc.subscribe(EventType.ACK, on_ack)   # before sending, so a fast ack is not missed
+    try:
+        if flood and max_flood == 0:
+            raise CmdError(f"no path to {name}, and maxFlood 0 forbids flooding", ERR_DEVICE)
+        for attempt in range(attempts):
+            if not flood and attempt == flood_after:   # `flood_after` attempts were made on the path
+                if max_flood == 0:
+                    break
+                await flood_contact(mc, contact)
+                flood = isinstance(contact, dict) and contact.get("out_path_len", -1) < 0
+            if flood and flood_attempts >= max_flood:
+                break
+            if acked.done():   # the late ack of an earlier attempt
+                break
+            if attempt and notify:   # here, so that only a retry that is made is told, and how
+                notify({"event": "msg_retry", "node": name, "reason": reason,
+                        "attempt": attempt + 1, "attempts": attempts, "flood": flood})
+            res = await mc.commands.send_msg(contact, text, timestamp, attempt=attempt)
+            sent_attempts += 1
+            if res.type == EventType.ERROR:
+                last_error = res
+                wait, reason = 1.0, "not sent"   # leave the companion a moment
+            else:
+                code = res.payload["expected_ack"].hex()
+                sent[code] = res
+                check()
+                wait = timeout or res.payload["suggested_timeout"] / 1000 * 1.2
+                reason = "no ack"
+                flood = res.payload.get("type") == 1
+            if flood:
+                flood_attempts += 1
+            await asyncio.wait([acked], timeout=wait)
+            if acked.done():
+                break
+        if acked.done():
+            return sent[acked.result()]
+    finally:
+        subscription.unsubscribe()
+    if last_error is not None and not sent:
+        return last_error   # the companion's own error
+    raise CmdError(f"no ack from {name} after {sent_attempts} attempt{'s' if sent_attempts != 1 else ''}", ERR_NO_REPLY)

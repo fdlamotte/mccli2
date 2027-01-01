@@ -38,5 +38,6 @@ def event_to_dict(ev):
     if ev.is_error():
         reason = res.get("reason") or res.get("error") or res.get("code_string")
         res["error"] = str(reason) if reason else "device error"
-        res["error_code"] = ERR_DEVICE
+        silent = str(reason).startswith(("timeout", "no_event_received"))
+        res["error_code"] = ERR_NO_REPLY if silent else ERR_DEVICE
     return jsonable(res)

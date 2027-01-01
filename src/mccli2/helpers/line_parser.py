@@ -54,6 +54,9 @@ def parse_line(line):
     tokens, closed = tokenize(line)
     if not closed:
         raise ValueError("unclosed quote or trailing backslash")
+    for a, b in zip(tokens, tokens[1:]):   # a pasted text: two lines are not one command
+        if not a[3] and not b[3] and {"\r", "\n"} & set(line[a[2]:b[1]]):
+            raise ValueError("several lines: type or paste them one at a time")
     steps, out = [[[]]], None
     for tok in tokens:
         text, start, end, is_op = tok

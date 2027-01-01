@@ -30,8 +30,9 @@ def _candidates(items, text):
         c = it if isinstance(it, Candidate) else Candidate(it) if isinstance(it, str) else Candidate(*it)
         # listed once, under its text; completed from an alias only for someone who starts typing that
         for t, meta in [(c.text, c.meta), *c.aliases]:
-            if t not in seen and t.lower().startswith(text.lower()):
-                seen.add(t)
+            identity = (t, meta)
+            if identity not in seen and t.lower().startswith(text.lower()):
+                seen.add(identity)
                 res.append(Candidate(t, meta))
                 break
     return res
@@ -43,7 +44,10 @@ def complete_connection(sess, text=""):
 
 def complete_command(sess, conn=None, text=""):
     on = sess.context(conn)
-    return _candidates(((n, usage(c)) for (o, n), c in sorted(kernel.COMMANDS.items(), key=lambda kv: kv[0][1]) if o == on or on and o is None and c.everywhere), text)
+    target = sess.get(conn)[0] if conn else None
+    return _candidates(((n, usage(c)) for (o, n), c in sorted(kernel.COMMANDS.items(), key=lambda kv: kv[0][1])
+                        if (o == on or on and o is None and c.everywhere)
+                        and (c.available is None or target is not None and c.available(target))), text)
 
 def complete_option(cmd, text="", exclude=()):
     return _candidates(((p.name, "required" if p.default is inspect.Parameter.empty else f"default {p.default!r}")
@@ -89,9 +93,14 @@ def command_candidates(sess, partial, start, conn):
     return ([(c, start, shlex.quote(c.text)) for c in conns]
             + [(c, start, prefix + c.text) for c in cmds])
 
+def quote_value(text):
+    """shlex.quote, and quoted too if it starts with a dash, to be read as a value."""
+    quoted = shlex.quote(text)
+    return f"'{text}'" if quoted == text and text.startswith("-") else quoted
+
 def value_candidates(sess, conn, cmd, name, value, at, args, opts):
     """Values of parameter `name`, `value` being what is typed of it, from `at` in the line."""
-    return [(c, at, shlex.quote(c.text)) for c in complete_param(sess, conn, cmd, name, value, args, opts)]
+    return [(c, at, quote_value(c.text)) for c in complete_param(sess, conn, cmd, name, value, args, opts)]
 
 def option_candidates(cmd, partial, start, given):
     """Names of the options not given yet: `partial` is a lone dash, or starts a long option."""

@@ -2,7 +2,6 @@ import asyncio
 import contextlib
 import contextvars
 import json
-import re
 import sys
 import inspect
 
@@ -15,28 +14,18 @@ COMMANDS = {}
 CONTEXTS = {}   # type of connection -> title in the documentation
 FALLBACKS = {}
 
-SECRET_PARAMS = ("password", "pin")
-# a line of a node's CLI that carries a secret
-SECRET_LINE = re.compile(r"\s*(password|login|set\s+\S*(password|secret|prv\.key|pwd|pin)\S*)\s", re.I)
+def contact_allowed(command, contact):
+    """Whether a contact-scoped command applies to this contact."""
+    types = getattr(command, "contact_types", None)
+    return types is None or contact.get("type") in types
 
-def redacted(request, params=()):
-    """`request` as echoed in its result, without its secrets. `params`: the names its positional args go to."""
-    name = request.get("cmd")
-    def secret(value):   # only of a CLI line: a message may well start with "login "
-        return name in ("cmd", "cli") and isinstance(value, str) and SECRET_LINE.match(value)
-    res = {k: "***" if k in SECRET_PARAMS and v or k == "text" and secret(v) else v for k, v in request.items()}
-    args = res.get("args")
-    if isinstance(args, list) and not params and name in ("login", "connect"):   # refused before it was looked up
-        res["args"] = ["***"] * len(args)
-    elif isinstance(args, list):
-        res["args"] = ["***" if a and name in SECRET_PARAMS or name == "text" and secret(a) else a
-                       for a, name in zip(args, [*params, *[None] * len(args)])]
-    return res
+# what a result echoes of its request: never the parameters, which may hold a password. `tag`: the caller's, to know which request
+ECHOED = ("cmd", "conn", "tag")
 
 def add_context(c, title=None):
     CONTEXTS[c] = title or c.__name__
 
-def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=None, fallback=False, complete=None, conn_param=None):
+def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=None, fallback=False, complete=None, conn_param=None, available=None):
     """Register `fn` as a command (see commands.command, the decorator)."""
     fn.name = name or fn.__name__
     fn.on = on
@@ -45,6 +34,7 @@ def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=
     fn.shorts = shorts or {}
     fn.complete = complete or {}   # parameter name -> provider of values
     fn.conn_param = conn_param   # parameter a frontend fills with the connection the command is typed on, if not given
+    fn.available = available
     COMMANDS[(on, fn.name)] = fn
     if fallback:
         FALLBACKS[on] = fn
@@ -53,15 +43,21 @@ def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=
 class MeshSession:
     def __init__(self):
         self.connections = {}
+        self.connecting = set()         # names and targets of the connects under way
         self.tasks = set()
         self.preset_scopes = {}   # name (lower case) -> scope, of channels and contacts of the next companions
+        self.preset_mutes = set()   # names (lower case) of the channels and contacts muted on the next companions
+        self.hide = lambda mc, event: False   # whether a frontend keeps this event of `mc` for later rather than show it
+        self.show_kept = lambda mc=None, source=None: None   # show what was kept and is not to be hidden any more
+        self.kept_counts = lambda mc: {}   # {chat key: number of messages kept} of `mc`
+        self.prompt = None   # (script, function) of the prompt chosen with set_prompt, None for the default one
         self.reset_scope_on_connect = False   # drop the scope left on a companion by whoever used it before
         self.sync_on_connect = False
         self.auto_message_fetching = False   # fetch messages as soon as a companion has some: for a frontend someone is reading
         self.attached = {}                  # (connection, type of event) -> subscription made by attach_event
         self.scanned = []               # last scan: the Targets it found
         self.scanned_kinds = set()      # the kinds of target a scan has been made of
-        self.auto_update_contacts = False   # let meshcore refresh the contacts when nodes advertise or their path changes
+        self.auto_update_contacts = False   # read the contacts again when nodes advertise or their path changes
         self.select = None              # async (title, text, [(value, label)]) -> the value chosen, None if none: how a frontend that can asks the person to choose
         self.startup_scan = False       # let the frontend scan before it connects the devices asked for at startup
         self.on_connected = lambda name: None   # a connect command made this connection: a frontend may want to go there
@@ -178,6 +174,8 @@ async def open_sink(out):
         with contextlib.suppress(BrokenPipeError, ConnectionResetError):
             p.stdin.close()
         await asyncio.gather(p.wait(), show)
+    if p.returncode in (126, 127):   # the shell's own: not executable, not found (the results are lost)
+        raise CmdError(f"cannot run {out['pipe']!r}")
 
 def flat(res):
     """The result dicts of a result, in order: a list (of a seq or a par, nested or not) is flattened, None is dropped."""
@@ -217,9 +215,6 @@ async def run(sess, cmds):
             return list(await asyncio.gather(*(run(sess, c) for c in cmds["par"])))
         cmds = cmds["seq"]   # one after the other, up to the first error: that is what a list does
 
-    used = {}   # the connection the command ran on, told in its result
-    names = []   # the parameters its positional args fill
-
     async def _run_one(sess, cmds):
         if not isinstance(cmds, dict):
             raise CmdError("Kernel only processes dicts or lists", ERR_USAGE)
@@ -228,7 +223,8 @@ async def run(sess, cmds):
         name = params.pop("cmd", None)
         conn = params.pop("conn", None)
         args = params.pop("args", [])
-        params.pop("source", None)   # not a parameter: the label of the result, see run
+        for label in ("source", "tag"):   # not parameters: they label the result, see run
+            params.pop(label, None)
         on = sess.context(conn)
         key = (on, name)
         if key not in COMMANDS:
@@ -236,19 +232,23 @@ async def run(sess, cmds):
                 raise CmdError(f"{name} needs a conn", ERR_NO_CONNECTION)
             raise CmdError(f"Unknown command {name}", ERR_USAGE)
         cmd = COMMANDS[key]
-        names.extend(list(inspect.signature(cmd).parameters)[bool(cmd.on) + bool(cmd.session):])
         if cmd.session: # session is added at runtime
             args = [sess] + args
         if cmd.on:
-            used["conn"] = conn
             target, lock = sess.get(conn)
+            if cmd.available is not None and not cmd.available(target):
+                raise CmdError(f"{name} is not available in this context", ERR_USAGE)
             args = [target] + args
         else:
             lock = contextlib.nullcontext()
+        signature = inspect.signature(cmd)
         try:
-            inspect.signature(cmd).bind(*args, **params)  # wrapped commands only fail once awaited
+            bound = signature.bind(*args, **params)  # wrapped commands only fail once awaited
         except TypeError as e:
             raise CmdError(f"Bad parameters for {name}: {e}", ERR_USAGE) from e
+        for key, value in bound.arguments.items():   # a json "false" must not count as true
+            if isinstance(signature.parameters[key].default, bool) and value not in (None, True, False):
+                raise CmdError(f"Bad parameters for {name}: {key} is true or false", ERR_USAGE)
         async with lock:
             return await cmd(*args, **params)
 
@@ -264,9 +264,8 @@ async def run(sess, cmds):
         res = to_dict(await _run_one(sess, cmds))
     except Exception as e:
         res = error_dict(e)
-    res = {**res, **used}
     if isinstance(cmds, dict):
-        res["req"] = redacted(cmds, names)
+        res["req"] = {k: cmds[k] for k in ECHOED if k in cmds}
         head, sep, new = str(res.get("text", "")).partition("password now: ")   # the firmware repeats the new password
         if sep and not head:   # its length is kept: the node cuts a long password
             res["text"] = f"{sep}*** ({len(new)} characters)"

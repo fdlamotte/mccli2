@@ -3,14 +3,14 @@ import shlex
 
 from meshcore import MeshCore
 from prompt_toolkit import PromptSession
+from prompt_toolkit.formatted_text import ANSI
 from prompt_toolkit.application import in_terminal
+from prompt_toolkit.key_binding import KeyBindings
 from prompt_toolkit.shortcuts import radiolist_dialog
 from prompt_toolkit.patch_stdout import patch_stdout
 
 from .. import kernel
-from ..backend_companion import scope_of
-from ..backend_mesh import MeshLink
-from . import config, formatter, navigation
+from . import config, formatter, navigation, prompt, unread
 from .completer import MeshCompleter, candidates
 from .process import process_line
 from .navigation import Here
@@ -39,33 +39,18 @@ async def startup(here, devices, script=()):
 def process_event(res):
     formatter.display_formatted(res)
 
-def path_suffix(contact):
-    """|path of a contact, as meshcore-cli shows it (first byte of each hop, |0 if direct); "" when flooding."""
-    length = contact.get("out_path_len", -1) if contact else -1
-    if length < 0:
-        return ""
-    step = 2 * (contact.get("out_path_hash_mode", 0) + 1)
-    return "|" + ("".join(contact["out_path"][i * step:i * step + 2] for i in range(length)) or "0")
-
-def prompt(here):
-    con = here.sess.connections.get(here.conn, (None,))[0]
-    if isinstance(con, MeshLink):
-        contact = con.mc.get_contact_by_key_prefix(con.prefix) or con.contact
-        text = f"{here.conn}{path_suffix(contact)}/> "
-    elif here.peer:
-        contact = con.contacts.get(here.send.get("node")) if isinstance(con, MeshCore) and here.send else None
-        scope = scope_of(con, "current_scope")   # the one in force, shown if it is not the default of the device
-        text = f"{here.conn}/{here.peer}{path_suffix(contact)}{'|' + scope if scope else ''}> "
-    else:
-        text = f"{here.conn or '-'}/> "
-    return formatter.printable(text).replace("\n", " ")   # names are chosen by other people
-
 async def begin(sess, devices=[], init=None, no_init=False):
     directory = config.config_dir()
     script = [] if no_init else config.init_lines(directory, init)   # first: a script asked for may be missing
     from . import commands
     here = navigation.here = Here(sess)
-    sess.on_connected = here.move
+    def enter(name):
+        here.move(name)
+        sess.show_kept()   # a room connected to may have been muted
+    sess.on_connected = enter
+    sess.hide = lambda mc, event: unread.keep(directory, here, mc, event)
+    sess.show_kept = lambda mc=None, source=None: unread.flush_all(directory, here, process_event, mc, source)
+    sess.kept_counts = lambda mc: unread.waiting(directory, here, mc)
     def leave(names):
         if here.conn in names:
             here.move(None)
@@ -78,13 +63,23 @@ async def begin(sess, devices=[], init=None, no_init=False):
     sess.display_result = formatter.display_formatted
     sess.display = process_event
     sess.select = select
-    p_sess = PromptSession(completer=MeshCompleter(here, candidates), history=config.open_history(directory))
+    bindings = KeyBindings()
+
+    @bindings.add("escape")
+    def _(event):
+        event.app.current_buffer.cancel_completion()
+
+    p_sess = PromptSession(completer=MeshCompleter(here, candidates),
+                           history=config.open_history(directory),
+                           key_bindings=bindings)
+    p_sess.app.ttimeoutlen = 0.2
+    p_sess.app.timeoutlen = 0.2
     with patch_stdout(raw=True):
         sess.spawn(startup(here, devices, script))
 
         while True:
             try:
-                line = await p_sess.prompt_async(lambda: prompt(here), refresh_interval=1)   # a path can change while we wait
+                line = await p_sess.prompt_async(lambda: ANSI(prompt.render(here, directory)), refresh_interval=1)   # a path can change while we wait
             except EOFError:        # ^D leaves the chat, then the program
                 if not here.peer:
                     break

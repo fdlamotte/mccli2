@@ -56,21 +56,47 @@ async def choose_target(session, kind):
         raise CmdError("no choice made", ERR_USAGE)
     return target
 
+def follow_contacts(session, mc, lock):
+    """Reads the contacts again when a node advertises or changes its path, as meshcore's auto update does,
+    but never next to a command: the radio answers ERR to a read during a read, and that ERR ends the command."""
+    waiting = False
+
+    async def refresh():
+        nonlocal waiting
+        async with lock:
+            waiting = False
+            await mc.ensure_contacts(follow=True)
+
+    def changed(ev):
+        nonlocal waiting
+        if not waiting:   # one that has not started yet will do for both
+            waiting = True
+            session.spawn(refresh())
+
+    for t in (EventType.ADVERTISEMENT, EventType.PATH_UPDATE):
+        mc.subscribe(t, changed)
+
 async def attach_companion(session, mc, name):
     """Makes `mc`, just connected, a connection of the session."""
     try:
         mc.preset_scopes = dict(session.preset_scopes)   # as they are now
+        mc.preset_mutes = set(session.preset_mutes)
         if session.reset_scope_on_connect:
             await backend_companion.set_flood_scope(mc, "")   # (a firmware without scopes answers an error)
         if session.preload_contacts:
             await mc.ensure_contacts()
-            await backend_companion.get_channels(mc)
-        mc.receive = backend_companion.receiver(mc, lambda ev: session.emit(ev, name))
+            try:
+                await backend_companion.get_channels(mc)
+            except CmdError:   # read again when they are needed
+                pass
+        mc.receive = backend_companion.receiver(mc, lambda ev: None if session.hide(mc, ev) else session.emit(ev, name))
         for type in backend_companion.MESSAGES:   # always: any fetch may bring one
             mc.subscribe(type, mc.receive)
-        on_login = backend_mesh.login_listener(mc, lambda ev: session.emit(ev, name))
+        mc.notify = lambda ev: session.emit(ev, name)   # for the commands that tell something before they are done
+        on_login = backend_mesh.login_listener(mc, mc.notify)
         for type in (EventType.LOGIN_SUCCESS, EventType.LOGIN_FAILED):
             mc.subscribe(type, on_login)
+        session.show_kept(mc, name)   # first: older than what is waiting in the companion
         if session.sync_on_connect:   # before the automatic fetching, so they do not compete
             mc.synced = await backend_companion.sync(mc)
         await backend_companion.set_auto_fetch(mc, session.auto_message_fetching)
@@ -81,7 +107,8 @@ async def attach_companion(session, mc, name):
     # in a task of its own: mc.disconnect() waits for the handlers, so it cannot be called from one
     mc.subscribe(EventType.DISCONNECTED, lambda ev: session.spawn(session.lost(name, mc, ev.payload.get("reason"))))
     session.on_connected(name)
-    mc.auto_update_contacts = session.auto_update_contacts
+    if session.auto_update_contacts:
+        follow_contacts(session, mc, session.connections[name][1])
 
 def is_ip(host):
     try:
@@ -178,7 +205,16 @@ async def connect(session, addr=None, name=None, repeater=False, baud=DEFAULT_BA
     name = name or target.default_name()
     if name in session.connections:
         raise CmdError(f"{name} is already connected")
+    wanted = {name, (target.kind, target.address, target.port)}
+    if wanted & session.connecting:   # checking the session alone would let two through while they open
+        raise CmdError(f"{name} is already being connected")
+    session.connecting |= wanted
+    try:
+        return await open_target(session, target, name, repeater, baud, pin)
+    finally:
+        session.connecting -= wanted
 
+async def open_target(session, target, name, repeater, baud, pin):
     if target.kind == "serial":
         return await open_serial(session, target.address, name, baud, repeater)
     mc = await (open_tcp(target) if target.kind == "tcp" else backend_companion.connect_ble(target.address, None if pin is None else str(pin)))

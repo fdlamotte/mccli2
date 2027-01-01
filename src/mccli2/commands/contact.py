@@ -1,4 +1,5 @@
 """Commands on a contact: on a companion (given the contact's name) or on a node connection (the node itself)."""
+import json
 import re
 
 from meshcore.events import Event
@@ -6,6 +7,7 @@ from meshcore.packets import AdvType
 
 from ..backend_companion import send_cmd, send_msg_acked
 from ..backend_mesh import MeshLink
+from ..helpers.duration import parse_duration
 from ..helpers.errors import CmdError, ERR_USAGE, cli_reply
 from ..helpers.json_tools import event_to_dict
 from .base import command
@@ -42,18 +44,27 @@ def _flag_result(flags, json):
     return {"value": flags, "bits": {name: bool(flags & mask) for name, mask in CONTACT_FLAG_BITS.items()},
             "text": _flag_text(flags), "_json": json}
 
-def _duration(value):
-    multipliers = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-    text = str(value).strip().lower()
-    multiplier = multipliers.get(text[-1], 60) if text else 60
-    number = text[:-1] if text and text[-1] in multipliers else text
+def _min_deltas(value):
+    if isinstance(value, (dict, list)):
+        return value
+    text = str(value).strip()
+    if text.startswith(("[", "{")):
+        try:
+            return json.loads(text)
+        except (TypeError, ValueError):
+            raise CmdError("min_deltas must be valid JSON or channel:type:value entries", ERR_USAGE) from None
+    result = []
     try:
-        seconds = int(float(number) * multiplier)
-    except (TypeError, ValueError, OverflowError):
-        raise CmdError("duration must be a number with optional s, m, h, or d suffix", ERR_USAGE) from None
-    if not 0 <= seconds <= 0xffffffff:
-        raise CmdError("duration must be from 0 to 4294967295 seconds", ERR_USAGE)
-    return seconds
+        for item in text.split(","):
+            channel, datatype, amount = item.split(":", 2)
+            try:
+                datatype = int(datatype)
+            except ValueError:
+                pass
+            result.append({"channel": int(channel), "type": datatype, "value": float(amount)})
+    except (TypeError, ValueError):
+        raise CmdError("min_deltas must use channel:type:value entries", ERR_USAGE) from None
+    return result
 
 @command(applyToContacts=True, key_size=6,
          shorts={"r": "retries", "a": "floodAfter", "f": "maxFlood", "t": "timeout", "n": "noack"})
@@ -81,12 +92,30 @@ async def req_mma(mc, contact, begin, end):
     begin: how long ago the period starts (s, m, h or d; minutes if no suffix)
     end: how long ago it ends (0: now)
     """
-    start, finish = _duration(begin), _duration(end)
+    start, finish = parse_duration(begin), parse_duration(end)
     if start <= finish:
         raise CmdError("begin must be greater than end", ERR_USAGE)
     if isinstance(contact, dict):
         return await MeshLink(mc, contact, None).mma(start, finish)
     return await mc.commands.req_mma_sync(contact, start, finish)
+
+@command(applyToContacts=True, name="contact_sub_telemetry", key_size=32,
+         contact_types=(AdvType.REPEATER, AdvType.SENSOR))
+async def contact_sub_telemetry(mc, contact, duration, min_deltas):
+    """Subscribe to telemetry pushes from a repeater or sensor.
+
+    duration: subscription duration (s, m, h or d; seconds if no suffix)
+    min_deltas: JSON LPP readings or channel:type:value entries
+    """
+    return await mc.commands.telemetry_subscribe(
+        contact, parse_duration(duration, default_unit="s", max_seconds=0xffff), _min_deltas(min_deltas)
+    )
+
+@command(applyToContacts=True, name="contact_unsub_telemetry", key_size=32,
+         contact_types=(AdvType.REPEATER, AdvType.SENSOR))
+async def contact_unsub_telemetry(mc, contact):
+    """Unsubscribe from telemetry pushes."""
+    return await mc.commands.req_unsubscribe_sync(contact)
 
 @command(applyToContacts=True, key_size=32)
 async def reset_path(mc, contact):

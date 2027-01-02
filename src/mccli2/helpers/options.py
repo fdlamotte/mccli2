@@ -1,7 +1,7 @@
 """The words of a typed command, turned into its parameters."""
 import inspect
 
-from .introspect import user_params
+from .introspect import user_params, takes_rest
 
 def cast_value(p, val):
     if p and isinstance(p.default, bool):
@@ -18,6 +18,9 @@ def make_opts(cmd, args, dashed):
     signature = inspect.signature(cmd).parameters
     for i, a in enumerate(args):
         if not dashed[i] or a == "-":
+            slots = [p for p in user_params(cmd) if p.name not in opts]   # the positionals no option has filled
+            if takes_rest(cmd) and len(pos_args) >= len(slots):   # the rest is not ours, dashes included
+                return pos_args + args[i:], opts
             pos_args.append(a)
             continue
         if a.startswith("--"):

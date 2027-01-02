@@ -1,4 +1,6 @@
 """A typed line: a message of the chat, or commands to run."""
+import contextvars
+from dataclasses import replace
 
 from .. import kernel
 from ..helpers.introspect import user_params
@@ -7,6 +9,7 @@ from ..helpers.line_parser import parse_line, split_word, after_first_word, toke
 from .formatter import printable
 from .secret_lines import cut_secret, takes_secret, SECRET_PARAMS
 
+typed_at = contextvars.ContextVar("typed_at")
 PREFIXES = ("./", "../")   # here, one level up
 COMMAND_STARTS = ("/", "to ") + PREFIXES
 DEFAULTS = {"msg": {"retries": 3}}   # options a person gets without typing them: command -> {parameter: value}
@@ -61,12 +64,9 @@ def unprefix(here, text, words):
         raise ValueError(f"not a command here: {head}")
     return level, text.replace(head, name, 1), [name, *words[1:]]
 
-def process_line(here, line):
-    """Runs a typed line; returns the task doing it, None if there is nothing to wait for."""
+def compile_line(here, line):
+    """(command, tag, moves) of a line of commands typed at `here`; ValueError if it cannot be run."""
     sess = here.sess
-    if here.moving:
-        print("not sent: `to` is not done yet, type the line again once it is")
-        return
 
     def parse_cmd(name, command, words, node, conn, text):
         cmd = {"cmd": name} | DEFAULTS.get(name, {})
@@ -79,22 +79,15 @@ def process_line(here, line):
             raise ValueError(f"do not quote the whole option, write {option}\"...\"")
         args, opts = make_opts(command, words[1:], [False] * (len(words) - 1 - len(typed)) + typed)   # the peer of a chat was not typed
         params = make_params(command, args, opts, conn)
+        if "remain" in params:   # as typed, to be read when it runs; a single word is a whole line, quoted
+            rest = params["remain"]
+            params["remain"] = rest[0] if len(rest) == 1 else text[tokenize(text)[0][-len(rest)][1]:]
         cmd = cmd | params | opts
         if node and command.on:   # /node/command
             cmd["conn"] = node
         if command.conn_param and conn and not cmd.get(command.conn_param):
             cmd[command.conn_param] = conn
         return cmd | {"source": cmd.get("conn") or "-"}   # the result says where it comes from: the connection, "-" for the session's own commands
-
-    async def execute(tag, cmd, quiet=False, moves=False):
-        try:
-            for res in kernel.flat(await kernel.run(sess, cmd)):   # none if sent to the sink of the command
-                if quiet and not kernel.error_code(res):   # a message sent: the line typed is there to show it
-                    continue
-                sess.emit_result({**res, "source": res.get("source", tag)})
-        finally:
-            if moves:
-                here.moving = False
 
     def parse_step(text, words):
         level, text, words = unprefix(here, text, words)
@@ -121,27 +114,48 @@ def process_line(here, line):
         sent = f"{name} {after_first_word(text)}".strip() if node else text
         return {"cmd": fallback_cmd.name, "args": [sent], "conn": conn, "source": conn}
 
+    if cut_secret(line):
+        raise ValueError('nothing sent: ; & | > would cut the password; quote it (-p"a;b"), '
+                         'or for a CLI line: cmd "password a;b"; '
+                         'a space on both sides separates two commands')
+    steps, out = parse_line(line)
+    steps = [[parse_step(*cmd) for cmd in step] for step in steps]
+    cmds = [c for step in steps for c in step]
+    if any(c["cmd"] == "to" for c in cmds[:-1]) or out and cmds[-1]["cmd"] == "to":   # what follows is read where `to` is typed
+        raise ValueError("to ends a line: nothing may follow it")
+    tag = steps[0][0]["source"]   # for what comes without one, an error of the sink for instance
+    cmd = {"seq": [{"par": step} for step in steps]}
+    if out:
+        cmd["out"] = {**out, "source": tag}
+    return cmd, tag, cmds[-1]["cmd"] == "to"
+
+def process_line(here, line):
+    """Runs a typed line; returns the task doing it, None if there is nothing to wait for."""
+    sess = here.sess
+    if here.moving:
+        print("not sent: `to` is not done yet, type the line again once it is")
+        return
+
+    async def execute(tag, cmd, quiet=False, moves=False):
+        try:
+            for res in kernel.flat(await kernel.run(sess, cmd)):   # none if sent to the sink of the command
+                if quiet and not kernel.error_code(res):   # a message sent: the line typed is there to show it
+                    continue
+                sess.emit_result({**res, "source": res.get("source", tag)})
+        finally:
+            if moves:
+                here.moving = False
+
     if here.peer and not line.startswith(COMMAND_STARTS):
         text = line[1:] if line.startswith(" ") else line
         return sess.spawn(execute(here.conn, {**DEFAULTS.get(here.send["cmd"], {}), **here.send, "conn": here.conn, "text": text}, quiet=True))
 
     try:
-        if cut_secret(line):
-            raise ValueError('nothing sent: ; & | > would cut the password; quote it (-p"a;b"), '
-                             'or for a CLI line: cmd "password a;b"; '
-                             'a space on both sides separates two commands')
-        steps, out = parse_line(line)
-        steps = [[parse_step(*cmd) for cmd in step] for step in steps]
-        cmds = [c for step in steps for c in step]
-        if any(c["cmd"] == "to" for c in cmds[:-1]) or out and cmds[-1]["cmd"] == "to":   # what follows is read where `to` is typed
-            raise ValueError("to ends a line: nothing may follow it")
+        cmd, tag, moves = compile_line(here, line)
     except ValueError as e:
         print(printable(str(e)))   # it can name the peer of the chat
         return
-    tag = steps[0][0]["source"]   # for what comes without one, an error of the sink for instance
-    cmd = {"seq": [{"par": step} for step in steps]}
-    if out:
-        cmd["out"] = {**out, "source": tag}
-    moves = cmds[-1]["cmd"] == "to"
+    # where the line was typed, for the commands that read others later (see repeat): tasks inherit it
+    typed_at.set(replace(here, send=dict(here.send) if here.send else None, moving=False))
     here.moving = moves
     return sess.spawn(execute(tag, cmd, moves=moves))

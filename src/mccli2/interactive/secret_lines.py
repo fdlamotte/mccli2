@@ -11,6 +11,18 @@ SECRET_LINE = re.compile(r"\s*(password|login|set\s+\S*(password|secret|prv\.key
 
 def has_secret(words):
     """Whether the words of one command reach a secret: of a CLI line, or of a parameter of a registered command."""
+    if words[0].rpartition("/")[2].lower() == "repeat":   # what follows its options is a command, or a line in quotes
+        rest, period_given = words[1:], False
+        while rest and rest[0].startswith("-"):
+            period_given |= rest[0].startswith(("-p", "--period"))
+            rest = rest[1:]
+        if rest and not period_given:   # the period, then maybe more options
+            rest = rest[1:]
+            while rest and rest[0].startswith("-"):
+                rest = rest[1:]
+        if len(rest) == 1:
+            rest = [t[0] for t in line_parser.tokenize(rest[0])[0] if not t[3]]
+        return bool(rest) and has_secret(rest)
     words = ["_" if set(w) & set(line_parser.WHITESPACE) else w for w in words]   # a quoted text is not a name
     words[0] = words[0].rpartition("/")[2]   # without /node/, ./ or ../
     if words[0].lower() in ("cmd", "cli"):   # what follows is the CLI line

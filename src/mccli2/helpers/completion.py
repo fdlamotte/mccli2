@@ -6,8 +6,8 @@ from dataclasses import dataclass, field
 
 from .. import kernel
 from .errors import CmdError
-from .introspect import user_params, usage, short_options
-from .line_parser import last_command, split_word
+from .introspect import user_params, usage, short_options, option_params, takes_rest
+from .line_parser import last_command, split_word, tokenize
 
 @dataclass
 class Candidate:
@@ -51,7 +51,7 @@ def complete_command(sess, conn=None, text=""):
 
 def complete_option(cmd, text="", exclude=()):
     return _candidates(((p.name, "required" if p.default is inspect.Parameter.empty else f"default {p.default!r}")
-                        for p in user_params(cmd) if p.name not in exclude), text)
+                        for p in option_params(cmd) if p.name not in exclude), text)
 
 def complete_short_option(cmd, text="", exclude=()):
     return _candidates(((letter, name) for letter, name in short_options(cmd).items() if name not in exclude), text)
@@ -68,7 +68,7 @@ def typed_options(cmd, words):
     return opts
 
 def complete_param(sess, conn, cmd, name, text="", args=(), opts=None):
-    param = next((p for p in user_params(cmd) if p.name == name), None)
+    param = next((p for p in option_params(cmd) if p.name == name), None)
     if param is None:
         return []
     provider = cmd.complete.get(name)
@@ -104,7 +104,7 @@ def value_candidates(sess, conn, cmd, name, value, at, args, opts):
 
 def option_candidates(cmd, partial, start, given):
     """Names of the options not given yet: `partial` is a lone dash, or starts a long option."""
-    flags = {p.name for p in user_params(cmd) if isinstance(p.default, bool)}
+    flags = {p.name for p in option_params(cmd) if isinstance(p.default, bool)}
     def insert(name):
         return f"--{name}" + ("" if name in flags else "=")
     if partial != "-":                                    # a long one, listed without its dashes
@@ -130,6 +130,19 @@ def candidates(sess, text, conn=None):
     cmd = sess.find_command(None if root else node or conn, name) if known else None
     if cmd is None:                                       # left to the node's CLI
         return []
+    if takes_rest(cmd):   # from its first word on, what is typed is a command of its own
+        positional = [i for i, w in enumerate(words) if i and not w.startswith("-")]
+        given = typed_options(cmd, words[1:positional[0]]) if positional else {}
+        slots = len([p for p in user_params(cmd) if p.name not in given])
+        first = positional[slots] if len(positional) > slots else None
+        if first is not None:
+            starts = []
+            for _, s, _, is_op in tokenize(text)[0]:
+                starts = [] if is_op else starts + [s]
+            at = (starts + [len(text)])[first]
+            if first == len(words) - 1 and text[at:at + 1] in ("'", '"'):   # a quoted line: complete inside
+                at += 1
+            return [(c, at + s, insert) for c, s, insert in candidates(sess, text[at:], conn)]
     conn = node or conn                                   # what is completed below is for that connection
     args = [w for w in words[1:-1] if not (w.startswith("-") and len(w) > 1)]
     opts = typed_options(cmd, words[1:-1])
@@ -142,7 +155,7 @@ def candidates(sess, text, conn=None):
         return option_candidates(cmd, partial, start, set(opts))
     if partial.startswith("-"):                           # value of a short option, glued to it: -pSecret
         opt = short_options(cmd).get(partial[1], partial[1])
-        param = next((p for p in user_params(cmd) if p.name == opt), None)
+        param = next((p for p in option_params(cmd) if p.name == opt), None)
         if param is None or isinstance(param.default, bool):   # a flag takes no value
             return []
         return value_candidates(sess, conn, cmd, opt, partial[2:], start + 2, args, opts)

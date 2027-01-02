@@ -1,4 +1,6 @@
 # commands available in interactive
+import asyncio
+
 from meshcore import MeshCore
 
 from ..backend_companion import MIN_PREFIX, get_channels
@@ -7,7 +9,12 @@ from ..commands.channels import muted_channels
 from ..commands.contacts import muted_contacts
 from . import navigation, prompt
 from .formatter import add_formatter, remove_formatter
-from ..helpers.errors import CmdError
+from ..helpers.line_parser import tokenize
+from ..helpers.errors import CmdError, ERR_USAGE, error_dict
+from ..helpers.duration import parse_duration
+from ..helpers.jobs import current_job, waiting
+from .. import kernel
+from .secret_lines import has_secret
 
 @command(session=True, everywhere=True, interactive=True,
          complete={"name": lambda ctx: navigation.destinations(navigation.here, ctx.text)})
@@ -130,3 +137,45 @@ async def set_prompt(sess, script=None, delete=False):
             raise CmdError(f"bad prompt: {e}")
         sess.prompt = (script, fn)
     return {"status": "ok"}
+
+@command(session=True, everywhere=True, interactive=True, shorts={"p": "period", "c": "count"})
+async def repeat(sess, period, *, count=-1, remain=""):
+    """Run a command again and again, until killed.
+
+    period: time between the end of a run and the next one: seconds, or a number followed by s, m, h, or d
+    count: number of runs, -1 for no limit
+
+    The command follows the options, as in `repeat 60 msg bob hello` or `repeat -p60 msg bob hello`; quote it to repeat several: `repeat -p5m "clock; advert"`
+    """
+    from .process import compile_line, typed_at   # process reads commands, this module is some of them
+    seconds = parse_duration(period, default_unit="s")
+    if seconds < 1:
+        raise CmdError("period must be at least 1 second", ERR_USAGE)
+    if count == 0 or count < -1:
+        raise CmdError("count is -1 or a positive number", ERR_USAGE)
+    if not remain:
+        raise CmdError("no command to repeat", ERR_USAGE)
+    at = typed_at.get()
+    job = current_job.get()
+    if not has_secret([t[0] for t in tokenize(remain)[0] if not t[3]]):
+        job.label = f"repeat -p{period} {remain}"
+    done = 0
+    while True:
+        try:   # read at each run: what a word means can change
+            cmd, tag, moves = compile_line(at, remain)
+            if moves:
+                raise ValueError("to cannot be repeated")
+        except (ValueError, CmdError) as e:
+            if not done:
+                raise CmdError(str(e), ERR_USAGE) from e
+            tag, results = at.conn or "-", [error_dict(e)]
+        else:
+            results = kernel.flat(await kernel.run(sess, cmd))
+        for res in results:
+            if sess.emit_result({**res, "source": res.get("source", tag)}) is False:
+                return   # the process reading us is gone
+        done += 1
+        if done == count:
+            return
+        with waiting("timer"):
+            await asyncio.sleep(seconds)

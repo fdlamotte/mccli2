@@ -6,6 +6,7 @@ from meshcore.events import EventType
 
 from ..backend_companion import hold_fetch, is_auto_fetching, paused_fetch, release_fetch, sync
 from ..helpers.errors import CmdError, ERR_NO_REPLY, ERR_USAGE
+from ..helpers.jobs import waiting
 from .base import command
 
 @command(on=MeshCore, complete={"state": lambda ctx: ["on", "off"]})
@@ -39,6 +40,8 @@ async def _wait_for_message(mc, timeout):
             task.cancel()
         return next((task.result() for task in done if task.result() is not None), None)
     finally:
+        for task in tasks:   # ours may be cancelled while both still wait
+            task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
 @command(on=MeshCore)
@@ -49,7 +52,8 @@ async def wait_msg(mc, timeout=0.0):
     claim = object()
     try:
         await hold_fetch(mc, claim)
-        result = await _wait_for_message(mc, timeout)
+        with waiting("event"):
+            result = await _wait_for_message(mc, timeout)
     finally:
         await release_fetch(mc, claim)
     if result is None:

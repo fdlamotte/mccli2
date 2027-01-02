@@ -7,6 +7,7 @@ from ..backend_companion import channels_of, get_channel_by_name, get_channels, 
 from ..backend_companion import set_channel as write_channel
 
 from ..helpers.errors import CmdError, ERR_USAGE
+from ..helpers.jobs import locked
 from .base import command
 from .contact import _parse_path
 
@@ -151,7 +152,7 @@ async def channel_copy(mc, channel, session, destination):
         raise CmdError("destination must be another companion", ERR_USAGE)
     target, lock = session.get(destination)
     key = None if channel["channel_name"].startswith("#") else channel["channel_secret"]
-    async with lock:
+    async with locked(lock):
         return await add_channel(target, channel["channel_name"], key)
 
 async def find_channel(mc, channel):

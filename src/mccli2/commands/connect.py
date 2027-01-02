@@ -161,6 +161,9 @@ async def open_serial(session, address, name, baud, repeater):
             if e.code != ERR_DEVICE:   # (a CLI that does not know `ver` is still a CLI)
                 await link.disconnect()
                 raise CmdError(f"nothing answers on {address}, neither as a companion nor as a repeater (--repeater to connect anyway)", ERR_CONNECT) from None
+        except asyncio.CancelledError:   # killed: do not keep the port
+            await link.disconnect()
+            raise
     session.add_connection(link, name)
     session.spawn(watch_serial(session, link, name))
     session.on_connected(name)

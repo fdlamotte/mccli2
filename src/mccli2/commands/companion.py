@@ -13,6 +13,7 @@ from ..backend_mesh import MeshLink
 from ..helpers.json_tools import event_to_dict
 from ..backend_companion import connectables_of, load_contacts, resolve_contact
 from ..backend_companion import set_flood_scope, scope_of, contacts_of
+from ..helpers.jobs import waiting
 from .base import command
 from .contact import login
 from .contacts import _manual_add_enabled
@@ -84,7 +85,8 @@ async def node_discover(mc, session, timeout=5.0, add=False, full=False, type="a
     try:
         res = await mc.commands.send_node_discover_req(types, tag=tag, prefix_only=not full)
         if not res.is_error():
-            await asyncio.sleep(timeout)
+            with waiting("reply"):
+                await asyncio.sleep(timeout)
         if res.is_error() or not add:
             return {"nodes": nodes, "_json": json} if not res.is_error() else res
 
@@ -148,7 +150,8 @@ async def trace(mc, path):
             return res
         wait = res.payload["suggested_timeout"] / 1000 * 1.2
         try:
-            trace = await asyncio.wait_for(answer, wait)
+            with waiting("reply"):
+                trace = await asyncio.wait_for(answer, wait)
         except asyncio.TimeoutError:
             trace = None
         if trace is None:   # no answer in the suggested time, or in the 10 minutes listened

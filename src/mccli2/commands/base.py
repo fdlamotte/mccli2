@@ -27,7 +27,7 @@ async def _resolve_channel(mc, channel):
     return found
 
 def command(fn = None, *, name=None, on=None, everywhere=False, session=False, shorts={}, fallback=False,
-            applyToContacts=False, applyToChannels=False, key_size=None, complete=None, conn_param=None, available=None, contact_types=None, interactive=False, locked=True):
+            applyToContacts=False, applyToChannels=False, key_size=None, complete=None, conn_param=None, available=None, contact_types=None, interactive=False, locked=True, job=True, shown=(), ends_with_conn=False):
     """ Decorator to register a comand """
     def register(fn):
         fn.interactive = interactive
@@ -125,5 +125,5 @@ def command(fn = None, *, name=None, on=None, everywhere=False, session=False, s
             kernel.register(on_mc, name=cmd_name, on=MeshCore, session=session, shorts=shorts, fallback=fallback, complete={channel_param.name: channel_complete, **(complete or {})}, available=available, interactive=interactive)
             return fn
 
-        return kernel.register(fn, name=name, on=on, everywhere=everywhere, session=session, shorts=shorts, fallback=fallback, complete=complete, conn_param=conn_param, available=available, interactive=interactive, locked=locked)
+        return kernel.register(fn, name=name, on=on, everywhere=everywhere, session=session, shorts=shorts, fallback=fallback, complete=complete, conn_param=conn_param, available=available, interactive=interactive, locked=locked, job=job, shown=shown, ends_with_conn=ends_with_conn)
     return register(fn) if fn else register

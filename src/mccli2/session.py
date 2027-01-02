@@ -5,6 +5,7 @@ import sys
 
 from . import kernel
 from .helpers.errors import CmdError, ERR_NO_CONNECTION
+from .helpers.jobs import Job, current_job
 from .helpers.json_tools import to_dict
 
 class MeshSession:
@@ -22,7 +23,7 @@ class MeshSession:
         self.sync_on_connect = False
         self.auto_message_fetching = False   # fetch messages as soon as a companion has some: for a frontend someone is reading
         self.attached = {}                  # (connection, type of event) -> subscription made by attach_event
-        self.jobs = {}                      # id -> {conn, type, stop}: the watches running
+        self.jobs = {}                      # id -> Job: the commands and groups under way
         self.last_job = 0
         self.scanned = []               # last scan: the Targets it found
         self.scanned_kinds = set()      # kinds of target a scan has been made of
@@ -44,10 +45,25 @@ class MeshSession:
     def add_connection(self, con, name, lock=None):
         self.connections[name] = (con, lock or asyncio.Lock())
 
-    def add_job(self, conn, type, stop):
+    async def run_job(self, body, label, conn=None, ends_with_conn=False):
+        """Runs `body()` as a job; CmdError if the job itself is cancelled, CancelledError if the caller is."""
         self.last_job += 1
-        self.jobs[self.last_job] = {"conn": conn, "type": type, "stop": stop}
-        return self.last_job
+        job = self.jobs[self.last_job] = Job(self.last_job, label, conn, current_job.get(), ends_with_conn)
+        async def inside():
+            current_job.set(job)
+            return await body()
+        job.task = asyncio.create_task(inside())
+        try:
+            await asyncio.wait([job.task])   # does not raise when the job is cancelled
+        except asyncio.CancelledError:       # the caller is: so is the job
+            job.cancel()
+            await asyncio.wait([job.task])
+            raise
+        finally:
+            del self.jobs[job.id]
+        if job.task.cancelled():
+            raise CmdError(job.reason or "killed")
+        return job.task.result()
 
     def get(self, name):
         """(connection, lock) of connection `name`."""
@@ -89,9 +105,9 @@ class MeshSession:
         names = [name] + [n for n, (c, _) in self.connections.items() if getattr(c, "gateway", None) == name]
         removed = [self.connections.pop(n)[0] for n in names]
         self.attached = {key: sub for key, sub in self.attached.items() if key[0] not in names}
-        for job in self.jobs.values():
-            if job["conn"] in names:
-                job["stop"]()
+        for job in list(self.jobs.values()):
+            if job.ends_with_conn and job.conn in names:
+                job.cancel("disconnected")
         self.on_disconnected(names)
         for con in removed:
             try:

@@ -4,6 +4,7 @@ from meshcore.events import Event
 
 from ..backend_companion import contacts_of, contact_scope_of, is_muted, load_contacts, MIN_PREFIX, resolve_contact, set_muted
 from ..helpers.errors import CmdError, ERR_USAGE
+from ..helpers.jobs import locked
 from .base import command
 
 def _manual_add_enabled(mc):
@@ -110,7 +111,7 @@ async def contact_copy(mc, contact, session, destination):
     if destination == session.name_of(mc):
         raise CmdError("destination must be another companion", ERR_USAGE)
     target, lock = session.get(destination)
-    async with lock:
+    async with locked(lock):
         return await _write_contact(target, contact["public_key"], contact["type"], contact["adv_name"])
 
 @command(on=MeshCore, available=_manual_add_enabled,

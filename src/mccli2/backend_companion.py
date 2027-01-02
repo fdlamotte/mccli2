@@ -15,6 +15,7 @@ from meshcore.events import Event, EventType
 import serial
 
 from .backend_serial import open_error
+from .helpers.jobs import waiting
 from .helpers.errors import CmdError
 from .helpers.errors import *
 from .helpers.json_tools import event_to_dict
@@ -217,7 +218,7 @@ MIN_REPLY_WAIT = 5  # seconds; the node's suggested timeout is used when it is l
 
 async def send_cmd(mc, contact, text):
     """Send CLI text to a contact and return its reply."""
-    waiting = asyncio.create_task(mc.wait_for_event(
+    answer = asyncio.create_task(mc.wait_for_event(
         EventType.CONTACT_MSG_RECV,
         attribute_filters={"pubkey_prefix": contact["public_key"][:12], "txt_type": 1},
         timeout=60))
@@ -229,11 +230,12 @@ async def send_cmd(mc, contact, text):
             raise CmdError(f"could not send: {sent.payload if sent else 'no answer'}",
                            ERR_DEVICE if sent else ERR_NO_REPLY)
         wait = max(sent.payload.get("suggested_timeout", 0) / 800, MIN_REPLY_WAIT)
-        reply = await asyncio.wait_for(waiting, wait)
+        with waiting("reply"):
+            reply = await asyncio.wait_for(answer, wait)
     except asyncio.TimeoutError:
         reply = None
     finally:
-        waiting.cancel()
+        answer.cancel()
         await release_fetch(mc, claim)
     if reply is None:
         raise CmdError(f"no reply from {contact['adv_name']} (is the companion in its ACL? try login)", ERR_NO_REPLY)

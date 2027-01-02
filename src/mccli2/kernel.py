@@ -5,6 +5,7 @@ import json
 import inspect
 
 from .helpers.errors import *
+from .helpers.jobs import locked
 from .helpers.json_tools import to_dict
 
 sink = contextvars.ContextVar("sink", default=None)   # where the results of the current task go, if not displayed
@@ -24,7 +25,7 @@ ECHOED = ("cmd", "conn", "tag")
 def add_context(c, title=None):
     CONTEXTS[c] = title or c.__name__
 
-def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=None, fallback=False, complete=None, conn_param=None, available=None, interactive=False, locked=True):
+def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=None, fallback=False, complete=None, conn_param=None, available=None, interactive=False, locked=True, job=True, shown=(), ends_with_conn=False):
     """Register `fn` as a command (see commands.command, the decorator)."""
     fn.name = name or fn.__name__
     fn.on = on
@@ -36,6 +37,9 @@ def register(fn, *, name=None, on=None, everywhere=False, session=False, shorts=
     fn.available = available
     fn.interactive = interactive
     fn.locked = locked   # whether it holds the connection's lock while it runs
+    fn.job = job   # whether it is listed by jobs and can be killed
+    fn.shown = shown   # parameters jobs shows with the name: never a secret
+    fn.ends_with_conn = ends_with_conn
     COMMANDS[(on, fn.name)] = fn
     if fallback:
         FALLBACKS[on] = fn
@@ -93,16 +97,45 @@ async def run_out(sess, cmds):
     except Exception as e:
         return error_dict(e)
 
+async def run_group(sess, kind, steps):
+    """The results of a seq or a par: a job of its own (so all of it can be killed) if it has several steps."""
+    missing = object()
+    results = [missing] * len(steps)
+
+    async def step(i):
+        results[i] = await run(sess, steps[i])
+
+    async def body():
+        if kind == "par":   # at once; run gives errors as results, so one failing does not cancel the others
+            await asyncio.gather(*(step(i) for i in range(len(steps))))
+        else:               # one after the other, up to the first error
+            for i in range(len(steps)):
+                await step(i)
+                if error_code(results[i]):
+                    break
+
+    def done():
+        return [r for r in results if r is not missing]
+
+    if len(steps) < 2:
+        await body()
+        return done()
+    try:
+        await sess.run_job(body, kind)
+    except CmdError as e:   # killed: what was finished is kept
+        return done() + [error_dict(e)]
+    return done()
+
 async def run(sess, cmds):
     if isinstance(cmds, dict) and "out" in cmds:
         return await run_out(sess, cmds)
+    if isinstance(cmds, list):
+        return await run_group(sess, "seq", cmds)
     if isinstance(cmds, dict) and ("seq" in cmds or "par" in cmds):
         kind = "seq" if "seq" in cmds else "par"
         if not isinstance(cmds[kind], list):
             return error_dict(CmdError(f"{kind} is a list of commands", ERR_USAGE))
-        if kind == "par":   # at once; run gives errors as results, so one failing does not cancel the others
-            return list(await asyncio.gather(*(run(sess, c) for c in cmds["par"])))
-        cmds = cmds["seq"]   # one after the other, up to the first error: that is what a list does
+        return await run_group(sess, kind, cmds[kind])
 
     async def _run_one(sess, cmds):
         if not isinstance(cmds, dict):
@@ -138,16 +171,13 @@ async def run(sess, cmds):
         for key, value in bound.arguments.items():   # a json "false" must not count as true
             if isinstance(signature.parameters[key].default, bool) and value not in (None, True, False):
                 raise CmdError(f"Bad parameters for {name}: {key} is true or false", ERR_USAGE)
-        async with lock if cmd.locked else contextlib.nullcontext():
-            return await cmd(*args, **params)
-
-    if isinstance(cmds, list):
-        results = []
-        for c in cmds:
-            results.append(await run(sess, c))
-            if error_code(results[-1]):
-                break
-        return results
+        async def call():
+            async with locked(lock) if cmd.on and cmd.locked else contextlib.nullcontext():
+                return await cmd(*args, **params)
+        if not cmd.job:
+            return await call()
+        label = " ".join([name] + [str(bound.arguments[p]) for p in cmd.shown if p in bound.arguments])
+        return await sess.run_job(call, label, conn, cmd.ends_with_conn)
 
     try:
         res = to_dict(await _run_one(sess, cmds))

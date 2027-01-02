@@ -138,6 +138,34 @@ async def set_prompt(sess, script=None, delete=False):
         sess.prompt = (script, fn)
     return {"status": "ok"}
 
+def reader(remain):
+    """() -> (command, tag) of `remain`, a line read where it was typed, for the commands that run one later."""
+    from .process import compile_line, typed_at   # process reads commands, this module is some of them
+    if not remain:
+        raise CmdError("no command to run", ERR_USAGE)
+    at = typed_at.get()
+    def read():
+        try:
+            cmd, tag, moves = compile_line(at, remain)
+        except ValueError as e:
+            raise CmdError(str(e), ERR_USAGE) from e
+        if moves:
+            raise CmdError("to cannot be run later", ERR_USAGE)
+        return cmd, tag
+    return read
+
+def show_job(label, remain):
+    """Makes jobs show the command with its line, unless it holds a secret."""
+    if not has_secret([t[0] for t in tokenize(remain)[0] if not t[3]]):
+        current_job.get().label = f"{label} {remain}"
+
+def emit_all(sess, results, tag):
+    """False if nobody reads any more."""
+    for res in results:
+        if sess.emit_result({**res, "source": res.get("source", tag)}) is False:
+            return False
+    return True
+
 @command(session=True, everywhere=True, interactive=True, shorts={"p": "period", "c": "count"})
 async def repeat(sess, period, *, count=-1, remain=""):
     """Run a command again and again, until killed.
@@ -147,35 +175,57 @@ async def repeat(sess, period, *, count=-1, remain=""):
 
     The command follows the options, as in `repeat 60 msg bob hello` or `repeat -p60 msg bob hello`; quote it to repeat several: `repeat -p5m "clock; advert"`
     """
-    from .process import compile_line, typed_at   # process reads commands, this module is some of them
     seconds = parse_duration(period, default_unit="s")
     if seconds < 1:
         raise CmdError("period must be at least 1 second", ERR_USAGE)
     if count == 0 or count < -1:
         raise CmdError("count is -1 or a positive number", ERR_USAGE)
-    if not remain:
-        raise CmdError("no command to repeat", ERR_USAGE)
-    at = typed_at.get()
-    job = current_job.get()
-    if not has_secret([t[0] for t in tokenize(remain)[0] if not t[3]]):
-        job.label = f"repeat -p{period} {remain}"
+    read = reader(remain)
+    show_job(f"repeat -p{period}", remain)
     done = 0
     while True:
         try:   # read at each run: what a word means can change
-            cmd, tag, moves = compile_line(at, remain)
-            if moves:
-                raise ValueError("to cannot be repeated")
-        except (ValueError, CmdError) as e:
+            cmd, tag = read()
+        except CmdError as e:
             if not done:
-                raise CmdError(str(e), ERR_USAGE) from e
-            tag, results = at.conn or "-", [error_dict(e)]
+                raise
+            tag, results = "-", [error_dict(e)]
         else:
             results = kernel.flat(await kernel.run(sess, cmd))
-        for res in results:
-            if sess.emit_result({**res, "source": res.get("source", tag)}) is False:
-                return   # the process reading us is gone
+        if not emit_all(sess, results, tag):
+            return   # the process reading us is gone
         done += 1
         if done == count:
             return
         with waiting("timer"):
             await asyncio.sleep(seconds)
+
+@command(session=True, everywhere=True, interactive=True, shorts={"d": "delay"})
+async def retry(sess, retries, *, delay="0", remain=""):
+    """Run a command, and again while it fails.
+
+    retries: number of new attempts after a failure
+    delay: wait before each new attempt: seconds, or a number followed by s, m, h, or d
+
+    Only the results of the last attempt are given. The command follows, as in `retry 3 msg bob hello`; quote it to retry several: `retry -d10 3 "clock; advert"`
+    """
+    try:
+        retries = int(retries)
+    except ValueError:
+        retries = -1
+    if retries < 0:
+        raise CmdError("retries is a number, 0 or more", ERR_USAGE)
+    seconds = parse_duration(delay, default_unit="s")
+    read = reader(remain)
+    for attempt in range(retries + 1):
+        show_job(f"retry {attempt}/{retries}", remain)
+        cmd, tag = read()
+        results = kernel.flat(await kernel.run(sess, cmd))
+        code = kernel.error_code(results)
+        if not code or code == ERR_USAGE or attempt == retries:   # a badly written command will not get better
+            break
+        with waiting("timer"):
+            await asyncio.sleep(seconds)
+    emit_all(sess, results, tag)
+    if code:   # an error of ours too, so that what follows in a sequence is not run
+        raise CmdError(f"failed after {attempt + 1} attempt(s)", code)
